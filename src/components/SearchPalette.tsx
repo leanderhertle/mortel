@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { BookOpen, CheckSquare, FileText, Hammer, Moon, PenLine, Settings, Sun, Tag } from "lucide-react";
+import { BookOpen, CheckSquare, FileText, Hammer, History, Moon, PenLine, Settings, Sun, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Dialog } from "@/components/ui";
 import { useNav } from "@/lib/nav";
@@ -66,6 +66,7 @@ export function SearchPalette() {
     { label: "Themen", icon: Tag, run: () => nav.go("themen") },
     { label: "Werkbericht", icon: Hammer, run: () => nav.go("werkbericht") },
     { label: "Tag abschließen", icon: Moon, run: () => nav.setClosingOpen(true) },
+    { label: "Vergangenes nachtragen", icon: History, run: () => nav.setImportOpen("nachtragen") },
     { label: "Einstellungen", icon: Settings, run: () => nav.openSettings("aussehen") },
   ];
 

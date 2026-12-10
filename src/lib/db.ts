@@ -39,10 +39,12 @@ async function openTauri(): Promise<Db> {
 async function openBrowser(): Promise<Db> {
   const { default: init } = await import("@sqlite.org/sqlite-wasm");
   const schema = (await import("../../src-tauri/migrations/001_init.sql?raw")).default;
+  const schema2 = (await import("../../src-tauri/migrations/002_import.sql?raw")).default;
   const sqlite3 = await init();
   const d = new sqlite3.oo1.DB(":memory:", "c");
   d.exec("PRAGMA foreign_keys = ON;");
   d.exec(schema);
+  d.exec(schema2);
   const bind = (params: unknown[]) => {
     const o: Record<string, any> = {};
     params.forEach((v, i) => {

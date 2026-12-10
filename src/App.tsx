@@ -3,6 +3,7 @@ import { toast, Toaster } from "sonner";
 import { CHANGELOG } from "./changelog";
 import { CaptureBox } from "./components/CaptureBox";
 import { DayClosing } from "./components/DayClosing";
+import { ImportDialog } from "./components/ImportDialog";
 import { SearchPalette } from "./components/SearchPalette";
 import { Sidebar } from "./components/Sidebar";
 import { TipProvider } from "./components/ui";
@@ -159,6 +160,7 @@ function Shell() {
       <SearchPalette />
       <SettingsDialog />
       <DayClosing />
+      <ImportDialog />
       <Toaster
         position="bottom-right"
         theme="dark"

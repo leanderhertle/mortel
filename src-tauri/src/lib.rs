@@ -23,6 +23,12 @@ fn migrations() -> Vec<Migration> {
         description: "grundschema",
         sql: include_str!("../migrations/001_init.sql"),
         kind: MigrationKind::Up,
+    },
+    Migration {
+        version: 2,
+        description: "import_herkunft",
+        sql: include_str!("../migrations/002_import.sql"),
+        kind: MigrationKind::Up,
     }]
 }
 

@@ -1,7 +1,9 @@
 import NumberFlow from "@number-flow/react";
 import { differenceInCalendarWeeks, format, startOfMonth, startOfWeek } from "date-fns";
 import { useState } from "react";
+import { History } from "lucide-react";
 import { Underline } from "@/components/Doodles";
+import { Button } from "@/components/ui";
 import { dayKey, de, fmtWhen, parse } from "@/lib/dates";
 import { useNav } from "@/lib/nav";
 import { stones, werkStats, type Stone } from "@/lib/repo";
@@ -91,6 +93,7 @@ export function WerkMini() {
 
 export function Werkbericht() {
   const { s } = useSettings();
+  const nav = useNav();
   const [period, setPeriod] = useState<Period>("start");
   const [hover, setHover] = useState<Stone | null>(null);
   const from = fromOf(period, s);
@@ -173,6 +176,14 @@ export function Werkbericht() {
             </div>
           </div>
         )}
+      </div>
+
+      <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-line px-4 py-3 text-[0.94rem] text-mute">
+        <History size={17} className="text-acc" />
+        <span className="flex-1">Fehlt etwas aus den letzten Wochen? Trag es nach, aus dem Kopf oder aus dem Salesforce Audit Trail.</span>
+        <Button size="sm" onClick={() => nav.setImportOpen("nachtragen")}>
+          Vergangenes nachtragen
+        </Button>
       </div>
 
       <section className="mt-8">

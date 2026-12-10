@@ -341,15 +341,23 @@ function Ai() {
 
 function Salesforce() {
   const { s, set } = useSettings();
+  const nav = useNav();
   return (
     <>
       <Row title="Org-Adresse" sub="Für Links aus Mortel direkt ins Setup, z. B. https://firma.my.salesforce.com">
         <Input value={s.sf_org_url} onChange={(e) => set("sf_org_url", e.target.value)} placeholder="https://…my.salesforce.com" className="h-8 w-[280px]" />
       </Row>
-      <div className="mt-5 rounded-xl border border-dashed border-line px-4 py-3.5 text-[0.92rem] text-mute">
-        <b className="font-medium text-ink">Kommt als Nächstes:</b> Setup Audit Trail importieren. Du lädst die CSV aus Salesforce herunter, Mortel ordnet deine Änderungen den Themen zu und
-        jede Änderung wird ein Stein im Werkbericht.
-      </div>
+      <Row title="Setup Audit Trail importieren" sub="CSV aus Salesforce: jede Änderung wird ein Stein im Werkbericht. Mehrfach importieren ist kein Problem.">
+        <Button
+          size="sm"
+          onClick={() => {
+            nav.openSettings(null);
+            nav.setImportOpen("audit");
+          }}
+        >
+          Importieren
+        </Button>
+      </Row>
     </>
   );
 }
@@ -390,6 +398,7 @@ function Notifications() {
 }
 
 function Data() {
+  const nav = useNav();
   const [dir, setDir] = useState("");
   useEffect(() => {
     if (isTauri()) import("@tauri-apps/api/core").then(({ invoke }) => invoke<string>("data_dir").then(setDir));
@@ -422,6 +431,17 @@ function Data() {
           }}
         >
           Sichern
+        </Button>
+      </Row>
+      <Row title="Vergangenes nachtragen" sub="Aus dem Kopf (Gemini sortiert) oder aus dem Salesforce Audit Trail">
+        <Button
+          size="sm"
+          onClick={() => {
+            nav.openSettings(null);
+            nav.setImportOpen("nachtragen");
+          }}
+        >
+          Nachtragen
         </Button>
       </Row>
       <Row title="Alles exportieren" sub="Als JSON-Datei, z. B. zum Mitnehmen">

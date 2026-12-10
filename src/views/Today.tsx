@@ -6,7 +6,7 @@ import { Button } from "@/components/ui";
 import { processQueue } from "@/lib/aiQueue";
 import { dayKey, daysSince, greeting, todayLong } from "@/lib/dates";
 import { useNav } from "@/lib/nav";
-import { entries, tasks, topics } from "@/lib/repo";
+import { entries, stones, tasks, topics } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 import { WerkMini } from "./Werkbericht";
@@ -20,6 +20,7 @@ export function Today() {
   const { data: failed = [] } = useQuery(async () => (await entries.list({ limit: 50 })).filter((e) => e.ai_state === "fehler"), []);
   const { data: todayEntries = [] } = useQuery(() => entries.list({ day: dayKey(), limit: 8 }), []);
   const { data: allTopics = [] } = useQuery(() => topics.list({ status: "aktiv" }), []);
+  const { data: stoneCount } = useQuery(async () => (await stones(s.werk_start || "2000-01-01")).length, [s.werk_start]);
 
   const todayCount = due.filter((t) => t.due! <= dayKey()).length;
   const h = new Date().getHours();
@@ -91,6 +92,21 @@ export function Today() {
           <Button size="sm" onClick={() => nav.setClosingOpen(true)}>
             Tag abschließen
           </Button>
+        </div>
+      )}
+
+      {stoneCount === 0 && (
+        <div className="mt-8 rounded-2xl border border-dashed border-line px-5 py-4">
+          <div className="serif text-[1.2rem]">Deine Mauer ist noch leer.</div>
+          <p className="mt-1 text-mute">Du machst das ja nicht erst seit heute. Trag nach, was du in den letzten Wochen geschafft hast, dann zeigt der Werkbericht von Anfang an alles.</p>
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="primary" onClick={() => nav.setImportOpen("nachtragen")}>
+              Aus dem Kopf nachtragen
+            </Button>
+            <Button size="sm" onClick={() => nav.setImportOpen("audit")}>
+              Salesforce Audit Trail importieren
+            </Button>
+          </div>
         </div>
       )}
 
