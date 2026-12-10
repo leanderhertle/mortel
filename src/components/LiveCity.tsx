@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Moon, Sun, SunMoon, Maximize2 } from "lucide-react";
 import type { CityTopic } from "@/lib/repo";
 import { cn } from "@/lib/utils";
+import { TW, TH, hash, rng, mix, P, poly, box, type Ctx } from "./cityArt";
+import { drawHouse, drawSpecialArt, cubeTree } from "./cityHouses";
 
 /* ------------------------------------------------------------------ *
  *  Lebendige Stadt: isometrisch, Canvas 2D, eigene Zeichnung.
  *  Jedes Thema ist ein Grundstück. Was darauf steht, hängt vom Aufwand ab.
  * ------------------------------------------------------------------ */
-
-const TW = 64;
-const TH = 32;
 
 export interface CityInput {
   topics: CityTopic[];
@@ -30,7 +29,7 @@ interface Lot {
   hull?: [number, number][];
 }
 
-export const TIERS = ["Baustelle", "Häuschen", "Wohnhaus", "Bürohaus", "Hochhaus", "Turm"];
+export const TIERS = ["Baustelle", "Bungalow", "Familienhaus", "Villa", "Mehrfamilienhaus", "Hochhaus"];
 
 export function tierOf(hours: number, open: number) {
   if (hours <= 0) return open > 0 ? 0 : 1;
@@ -43,25 +42,6 @@ export function tierOf(hours: number, open: number) {
 
 const POLICE = /(benutzer|user|rechte|berechtig|profil|rolle|permission|sicherheit|security|passwort|login|mfa|sso|freigabe|lizenz)/i;
 const POWER = /(flow|apex|trigger|schnittstelle|api|integration|automati|batch|prozess|workflow|sync|import|export)/i;
-
-function hash(s: string | number) {
-  let h = 2166136261;
-  const str = String(s);
-  for (let k = 0; k < str.length; k++) {
-    h ^= str.charCodeAt(k);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0) / 4294967296;
-}
-function rng(seed: number) {
-  let a = Math.floor(seed * 4294967296) || 1;
-  return () => {
-    a ^= a << 13;
-    a ^= a >>> 17;
-    a ^= a << 5;
-    return (a >>> 0) / 4294967296;
-  };
-}
 
 /* ---------------- Welt aufbauen ---------------- */
 
@@ -115,8 +95,8 @@ function buildWorld(data: CityInput, perStone: number): World {
   free.sort((a, b) => dist(a) - dist(b));
 
   // Mitte: Feuerwache, Polizei, Post, Marktplatz. Kraftwerk an den Rand.
-  const center = free.slice(0, 4);
-  const specials: Special[] = ["feuerwache", "polizei", "post", "platz"];
+  const center = free.slice(0, 4).sort((a, b) => a.i + a.j - (b.i + b.j) || a.i - b.i);
+  const specials: Special[] = ["polizei", "platz", "post", "feuerwache"];
   center.forEach((l, k) => (l.special = specials[k]));
   const plant = free[free.length - 1];
   plant.special = "kraftwerk";
@@ -162,7 +142,7 @@ function buildWorld(data: CityInput, perStone: number): World {
     lots: free,
     isRoad,
     roads,
-    station: center[0],
+    station: center[3],
     police: { floors: 1 + Math.min(4, Math.floor(policeScore / 6)), officers: Math.min(6, 1 + Math.floor(policeScore / 5)) },
     power: { chimneys: 1 + Math.min(3, Math.floor(powerScore / 8)) },
     post: { letters: helped, postmen: helped > 0 ? 1 + Math.min(2, Math.floor(helped / 12)) : 0 },
@@ -171,34 +151,15 @@ function buildWorld(data: CityInput, perStone: number): World {
 
 /* ---------------- Farben ---------------- */
 
-const NIGHT = [22, 26, 44];
-const shadeCache = new Map<string, string>();
-function rgb(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-function mix(hex: string, f: number, dark: number) {
-  const key = hex + f + "|" + dark.toFixed(2);
-  let v = shadeCache.get(key);
-  if (v) return v;
-  const [r, g, b] = rgb(hex);
-  const m = (x: number, n: number) => Math.round(x * f * (1 - dark * 0.62) + n * dark * 0.38);
-  v = `rgb(${m(r, NIGHT[0])},${m(g, NIGHT[1])},${m(b, NIGHT[2])})`;
-  if (shadeCache.size > 4000) shadeCache.clear();
-  shadeCache.set(key, v);
-  return v;
-}
-
-const WALLS = ["#d9cfbf", "#cbbba3", "#bfae96", "#b3b8b9", "#c8bfb2", "#d2c4ae", "#a9a59c"];
 const C = {
-  ground: "#2b2a27",
-  lot: "#383732",
-  grass: "#46503b",
-  grass2: "#3f4936",
-  road: "#22211e",
-  curb: "#4c4a44",
-  line: "#6d695f",
-  plaza: "#4a4740",
+  ground: "#d2cabc",
+  lot: "#e6dfd2",
+  grass: "#a9c66e",
+  grass2: "#9fbe66",
+  road: "#6e6b73",
+  curb: "#d8d0c2",
+  line: "#f1ece2",
+  plaza: "#ddd4c4",
   roofTile: "#a85f47",
   roofFlat: "#56544e",
   glassDay: "#8e9aa3",
@@ -221,68 +182,8 @@ function darknessAt(d: Date) {
 
 /* ---------------- Zeichnen ---------------- */
 
-type Ctx = CanvasRenderingContext2D;
-const P = (i: number, j: number, z = 0): [number, number] => [((i - j) * TW) / 2, ((i + j) * TH) / 2 - z];
-
-function poly(ctx: Ctx, pts: [number, number][], fill: string, stroke?: string) {
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-  }
-}
-
-/** Quader im Raster: i0..i1, j0..j1, ab Höhe z0, h Pixel hoch. */
-function box(ctx: Ctx, i0: number, j0: number, i1: number, j1: number, z0: number, h: number, col: string, dark: number, top?: string) {
-  const z1 = z0 + h;
-  poly(ctx, [P(i0, j1, z0), P(i1, j1, z0), P(i1, j1, z1), P(i0, j1, z1)], mix(col, 0.86, dark));
-  poly(ctx, [P(i1, j0, z0), P(i1, j1, z0), P(i1, j1, z1), P(i1, j0, z1)], mix(col, 0.66, dark));
-  poly(ctx, [P(i0, j0, z1), P(i1, j0, z1), P(i1, j1, z1), P(i0, j1, z1)], mix(top ?? col, 1, dark));
-}
-
-function pitchedRoof(ctx: Ctx, i0: number, j0: number, i1: number, j1: number, z: number, r: number, col: string, wall: string, dark: number) {
-  const jm = (j0 + j1) / 2;
-  poly(ctx, [P(i0, j0, z), P(i1, j0, z), P(i1, jm, z + r), P(i0, jm, z + r)], mix(col, 0.75, dark));
-  poly(ctx, [P(i1, j0, z), P(i1, j1, z), P(i1, jm, z + r)], mix(wall, 0.62, dark));
-  poly(ctx, [P(i0, j1, z), P(i1, j1, z), P(i1, jm, z + r), P(i0, jm, z + r)], mix(col, 1, dark));
-}
 
 /** Fenster auf beiden sichtbaren Seiten. lit = Anzahl erledigter Sachen. */
-function windows(ctx: Ctx, i0: number, j0: number, i1: number, j1: number, z0: number, h: number, cols: number, lit: number, seed: number, dark: number) {
-  const floors = Math.max(1, Math.floor((h - 4) / 10));
-  const fh = (h - 4) / floors;
-  const total = floors * cols * 2;
-  const order = Array.from({ length: total }, (_, k) => k).sort((a, b) => hash(seed * 1000 + a) - hash(seed * 1000 + b));
-  const on = new Set(order.slice(0, Math.min(lit, total)));
-  const litCol = dark > 0.35 ? C.lit : mix("#cfd8dc", 1, 0);
-  const offCol = mix(dark > 0.35 ? "#2d2f33" : C.glassOff, 1, dark * 0.5);
-  let n = 0;
-  for (let f = 0; f < floors; f++) {
-    const za = z0 + 3 + f * fh + fh * 0.25;
-    const zb = za + fh * 0.5;
-    for (let s = 0; s < 2; s++)
-      for (let c = 0; c < cols; c++) {
-        const u0 = (c + 0.28) / cols;
-        const u1 = (c + 0.72) / cols;
-        const col = on.has(n++) ? litCol : offCol;
-        if (s === 0) {
-          const a = i0 + (i1 - i0) * u0;
-          const b = i0 + (i1 - i0) * u1;
-          poly(ctx, [P(a, j1 + 0.001, za), P(b, j1 + 0.001, za), P(b, j1 + 0.001, zb), P(a, j1 + 0.001, zb)], col);
-        } else {
-          const a = j0 + (j1 - j0) * u0;
-          const b = j0 + (j1 - j0) * u1;
-          poly(ctx, [P(i1 + 0.001, a, za), P(i1 + 0.001, b, za), P(i1 + 0.001, b, zb), P(i1 + 0.001, a, zb)], col);
-        }
-      }
-  }
-}
 
 function flag(ctx: Ctx, x: number, y: number, t: number, acc: string) {
   ctx.strokeStyle = "#ddd6c8";
@@ -330,19 +231,6 @@ function flames(ctx: Ctx, x: number, y: number, t: number) {
   }
 }
 
-function tree(ctx: Ctx, i: number, j: number, s: number, dark: number) {
-  const [x, y] = P(i, j);
-  ctx.fillStyle = mix("#5b4a3a", 1, dark);
-  ctx.fillRect(x - 1, y - 6 * s, 2, 6 * s);
-  ctx.fillStyle = mix("#5f7349", 1, dark);
-  ctx.beginPath();
-  ctx.arc(x, y - 10 * s, 6 * s, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = mix("#6f8456", 1, dark);
-  ctx.beginPath();
-  ctx.arc(x - 1.5 * s, y - 11.5 * s, 3.5 * s, 0, Math.PI * 2);
-  ctx.fill();
-}
 
 function crane(ctx: Ctx, i: number, j: number, h: number, t: number, seed: number, acc: string, dark: number) {
   const [bx, by] = P(i, j);
@@ -809,7 +697,7 @@ export function LiveCity({
       for (const it of items) it.f();
 
       function drawLot(l: Lot) {
-        const m = 0.14;
+        const m = 0.08;
         const i0 = l.i + m;
         const j0 = l.j + m;
         const i1 = l.i + 1 - m;
@@ -818,64 +706,36 @@ export function LiveCity({
         let top = 0;
 
         if (l.special) {
-          top = drawSpecial(l, i0, j0, i1, j1);
+          top = drawSpecialArt(ctx, l.special, l, { dark, t, floors: world.police.floors, chimneys: world.power.chimneys, letters: world.post.letters });
         } else if (!l.topic) {
           const r = rng(l.seed);
           const n = 1 + Math.floor(r() * 3);
-          for (let k = 0; k < n; k++) tree(ctx, l.i + 0.25 + r() * 0.5, l.j + 0.25 + r() * 0.5, 0.8 + r() * 0.4, dark);
+          for (let k = 0; k < n; k++) cubeTree(ctx, l.i + 0.22 + r() * 0.56, l.j + 0.22 + r() * 0.56, 0.8 + r() * 0.35, dark);
           return;
         } else {
           const tp = l.topic;
-          const wall = WALLS[(Math.floor(hash(tp.area ?? "x") * WALLS.length) + Math.floor(l.seed * 3)) % WALLS.length];
           const win = !!(tp.is_win || tp.task_win);
-          if (l.tier === 0) {
-            // Baugrube mit Fundament
-            box(ctx, i0, j0, i1, j1, 0, 3, "#6e675b", dark);
-            const r = rng(l.seed);
-            for (let k = 0; k < 3; k++) box(ctx, i0 + 0.1 + k * 0.2, j0 + 0.1, i0 + 0.22 + k * 0.2, j0 + 0.22, 3, 4 + r() * 3, "#9a8f7c", dark);
-            top = 10;
-          } else {
-            const f = l.tier === 1 ? 0.12 : l.tier >= 5 ? 0.1 : 0.04;
-            const a0 = i0 + f;
-            const b0 = j0 + f;
-            const a1 = i1 - f;
-            const b1 = j1 - f;
-            if (l.tier >= 4) {
-              // Sockel + schlanker Turm
-              box(ctx, i0, j0, i1, j1, 0, 8, wall, dark, C.roofFlat);
-              box(ctx, a0, b0, a1, b1, 8, l.h - 8, wall, dark, win ? accent : C.roofFlat);
-              windows(ctx, a0, b0, a1, b1, 8, l.h - 8, 3, tp.done_count, l.seed, dark);
-            } else {
-              box(ctx, a0, b0, a1, b1, 0, l.h, wall, dark, C.roofFlat);
-              windows(ctx, a0, b0, a1, b1, 0, l.h, l.tier >= 3 ? 3 : 2, tp.done_count, l.seed, dark);
-            }
-            top = l.h;
-            if (l.tier <= 2) {
-              pitchedRoof(ctx, a0, b0, a1, b1, l.h, l.tier === 1 ? 10 : 12, win ? accent : C.roofTile, wall, dark);
-              top += 12;
-            } else if (l.tier === 3) {
-              box(ctx, a0 + 0.15, b0 + 0.15, a0 + 0.35, b0 + 0.35, l.h, 5, "#77736a", dark);
-            } else if (l.tier === 5) {
-              const [x, y] = P(l.i + 0.5, l.j + 0.5, l.h);
-              ctx.strokeStyle = mix("#bdb6a8", 1, dark);
-              ctx.lineWidth = 1;
+          top = drawHouse(ctx, l, { dark, accent, win, done: tp.done_count, area: tp.area });
+          if (l.tier === 5) {
+            const [x, y] = P(l.i + 0.5, l.j + 0.5, top);
+            ctx.strokeStyle = mix("#bdb6a8", 1, dark);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y - 20);
+            ctx.stroke();
+            if (Math.sin(t * 2.5 + l.seed * 7) > -0.2) {
+              ctx.fillStyle = "#ff5a4a";
               ctx.beginPath();
-              ctx.moveTo(x, y);
-              ctx.lineTo(x, y - 22);
-              ctx.stroke();
-              if (Math.sin(t * 2.5 + l.seed * 7) > -0.2) {
-                ctx.fillStyle = "#ff5a4a";
-                ctx.beginPath();
-                ctx.arc(x, y - 22, 1.8, 0, Math.PI * 2);
-                ctx.fill();
-              }
-              top += 22;
+              ctx.arc(x, y - 20, 1.8, 0, Math.PI * 2);
+              ctx.fill();
             }
-            if (win) {
-              const [x, y] = P(l.i + 0.5, l.j + 0.5, top - (l.tier <= 2 ? 0 : 0));
-              flag(ctx, x, y, t, accent);
-              top += 16;
-            }
+            top += 20;
+          }
+          if (win && l.tier > 0) {
+            const [x, y] = P(l.i + 0.5, l.j + 0.5, top - (l.tier <= 2 ? 2 : 0));
+            flag(ctx, x, y, t, accent);
+            top += 16;
           }
           // Baustelle: Gerüst + Kran, wenn noch Offenes da ist
           if (tp.open_count > 0) {
@@ -931,106 +791,6 @@ export function LiveCity({
         }
       }
 
-      function drawSpecial(l: Lot, i0: number, j0: number, i1: number, j1: number): number {
-        switch (l.special) {
-          case "feuerwache": {
-            box(ctx, i0, j0, i1, j1, 0, 22, C.red, dark, "#7d443b");
-            // Tore
-            for (let k = 0; k < 2; k++) {
-              const a = i0 + 0.1 + k * 0.33;
-              poly(ctx, [P(a, j1 + 0.001, 0), P(a + 0.25, j1 + 0.001, 0), P(a + 0.25, j1 + 0.001, 13), P(a, j1 + 0.001, 13)], mix("#d8cfbf", 0.9, dark));
-            }
-            box(ctx, i0, j0, i0 + 0.25, j0 + 0.25, 22, 16, C.red, dark, "#7d443b");
-            const [x, y] = P(i1, j0 + 0.35, 18);
-            ctx.fillStyle = dark > 0.35 ? "#ffd27a" : "#efe6d6";
-            ctx.font = "bold 6px Inter, sans-serif";
-            ctx.fillText("112", x - 14, y);
-            return 40;
-          }
-          case "polizei": {
-            const h = 14 + world.police.floors * 10;
-            box(ctx, i0 + 0.04, j0 + 0.04, i1 - 0.04, j1 - 0.04, 0, h, C.blue, dark, "#3d5272");
-            windows(ctx, i0 + 0.04, j0 + 0.04, i1 - 0.04, j1 - 0.04, 0, h, 3, 99, l.seed, dark > 0.35 ? dark : 0);
-            const [x, y] = P(l.i + 0.5, l.j + 0.5, h);
-            const on = Math.sin(t * 6) > 0;
-            ctx.fillStyle = on ? "#5aa0ff" : "#33507f";
-            ctx.fillRect(x - 2, y - 4, 4, 4);
-            return h + 6;
-          }
-          case "post": {
-            box(ctx, i0 + 0.05, j0 + 0.05, i1 - 0.05, j1 - 0.05, 0, 20, C.yellow, dark, "#8a7240");
-            const [px, py] = P(i1 - 0.05, j0 + 0.35, 6);
-            ctx.fillStyle = dark > 0.35 ? "#ffe9b0" : "#3a3020";
-            ctx.font = "bold 5px Inter, sans-serif";
-            ctx.fillText("POST", px - 16, py);
-            // Schild: Brief
-            const [x, y] = P(i1 - 0.05, j0 + 0.5, 14);
-            poly(ctx, [
-              [x - 5, y - 3],
-              [x + 3, y - 7],
-              [x + 3, y - 1],
-              [x - 5, y + 3],
-            ], mix("#f2ecdf", 1, dark * 0.6));
-            // Briefstapel je geholfener Person
-            const n = Math.min(12, world.post.letters);
-            for (let k = 0; k < n; k++) {
-              const [bx, by] = P(i0 + 0.1 + (k % 4) * 0.05, j1 - 0.05, 20 + Math.floor(k / 4) * 2 + k * 0.3);
-              ctx.fillStyle = mix(k % 2 ? "#f2ecdf" : "#e6dccb", 1, dark * 0.6);
-              ctx.fillRect(bx - 3, by - 1, 6, 2);
-            }
-            return 28;
-          }
-          case "platz": {
-            // Brunnen
-            const [x, y] = P(l.i + 0.5, l.j + 0.5);
-            ctx.fillStyle = mix("#7c776d", 1, dark);
-            ctx.beginPath();
-            ctx.ellipse(x, y, 14, 7, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = mix("#5d86a6", 1, dark * 0.6);
-            ctx.beginPath();
-            ctx.ellipse(x, y - 1, 11, 5, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = "rgba(190,220,240,0.8)";
-            for (let k = 0; k < 6; k++) {
-              const u = (t * 0.9 + k / 6) % 1;
-              ctx.beginPath();
-              ctx.arc(x + Math.cos(k) * u * 6, y - 4 - Math.sin(u * Math.PI) * 9, 1, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            tree(ctx, l.i + 0.15, l.j + 0.15, 0.8, dark);
-            tree(ctx, l.i + 0.85, l.j + 0.85, 0.8, dark);
-            return 14;
-          }
-          case "kraftwerk": {
-            box(ctx, i0, j0 + 0.2, i1 - 0.1, j1, 0, 16, C.grey, dark, "#5f5c56");
-            const n = world.power.chimneys;
-            let top = 16;
-            for (let k = 0; k < n; k++) {
-              const ci = i0 + 0.1 + k * 0.17;
-              const ch = 34 + k * 6;
-              box(ctx, ci, j0, ci + 0.1, j0 + 0.1, 0, ch, "#a39f96", dark);
-              poly(ctx, [P(ci, j0 + 0.1, ch - 5), P(ci + 0.1, j0 + 0.1, ch - 5), P(ci + 0.1, j0 + 0.1, ch - 2), P(ci, j0 + 0.1, ch - 2)], mix(C.red, 1, dark));
-              const [x, y] = P(ci + 0.05, j0 + 0.05, ch);
-              smoke(ctx, x, y, t + k * 0.7, dark > 0.5 ? "#8a8c94" : "#e8e4dc", 5, 0.8);
-              top = Math.max(top, ch);
-            }
-            // Leitung mit Blitz
-            const [x, y] = P(i1 - 0.1, j1 - 0.3, 12);
-            ctx.fillStyle = dark > 0.3 ? "#ffd86a" : C.yellow;
-            poly(ctx, [
-              [x + 2, y - 7],
-              [x - 2, y],
-              [x + 1, y],
-              [x - 1, y + 6],
-              [x + 4, y - 2],
-              [x + 1, y - 2],
-            ], dark > 0.3 ? "#ffd86a" : C.yellow);
-            return top + 20;
-          }
-        }
-        return 0;
-      }
     };
 
     const loop = (now: number) => {
