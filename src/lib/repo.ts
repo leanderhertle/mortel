@@ -27,6 +27,8 @@ export interface Topic {
   phase?: Phase | null;
   blocker?: string | null;
   node_id?: number | null;
+  wb_dx?: number;
+  wb_dy?: number;
 }
 
 export type Phase = "idee" | "richtung" | "umsetzung" | "wartet";
@@ -715,6 +717,8 @@ export interface TreeNode {
   parent_id: number | null;
   sort: number;
   collapsed: number;
+  dx?: number;
+  dy?: number;
 }
 
 /** Pfad eines Knotens als Namen, vom Strang abwärts */
@@ -775,8 +779,17 @@ export const nodes = {
     changed();
   },
   async move(id: number, parent_id: number | null) {
-    await x("UPDATE nodes SET parent_id = $1 WHERE id = $2", [parent_id, id]);
+    await x("UPDATE nodes SET parent_id = $1, dx = 0, dy = 0 WHERE id = $2", [parent_id, id]);
     await syncAreas();
+    changed();
+  },
+  async setOffset(id: number, dx: number, dy: number) {
+    await x("UPDATE nodes SET dx = $1, dy = $2 WHERE id = $3", [Math.round(dx), Math.round(dy), id]);
+    changed();
+  },
+  async resetOffsets() {
+    await x("UPDATE nodes SET dx = 0, dy = 0");
+    await x("UPDATE topics SET wb_dx = 0, wb_dy = 0");
     changed();
   },
   async setCollapsed(id: number, v: boolean) {
@@ -805,10 +818,15 @@ async function syncAreas() {
   }
 }
 
+export async function setTopicOffset(topicId: number, dx: number, dy: number) {
+  await x("UPDATE topics SET wb_dx = $1, wb_dy = $2 WHERE id = $3", [Math.round(dx), Math.round(dy), topicId]);
+  changed();
+}
+
 export async function setTopicNode(topicId: number, nodeId: number | null) {
   const all = await nodes.list();
   const area = nodeId ? nodePath(nodeId, all).join(PATH_SEP) : null;
-  await x("UPDATE topics SET node_id = $1, area = coalesce($2, area) WHERE id = $3", [nodeId, area, topicId]);
+  await x("UPDATE topics SET node_id = $1, area = coalesce($2, area), wb_dx = 0, wb_dy = 0 WHERE id = $3", [nodeId, area, topicId]);
   changed();
 }
 

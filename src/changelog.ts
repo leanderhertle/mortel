@@ -1,6 +1,16 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.9.1",
+    date: "2026-12-10",
+    items: [
+      "Workbench: Jede Kachel lässt sich frei verschieben. Ein Ast nimmt alles mit, was an ihm hängt, die Linien laufen mit.",
+      "Lässt du eine Kachel auf einem anderen Kasten los, hängt sie dort ein. Sonst bleibt sie einfach da liegen, wo du sie hinziehst.",
+      "„Ordnen“ setzt alle verschobenen Kacheln wieder ordentlich an ihren Platz.",
+      "Die Lasche mit dem Plus wächst jetzt mit flachen, weichen Flanken aus dem Kästchen.",
+    ],
+  },
+  {
     version: "0.9.0",
     date: "2026-12-10",
     items: [

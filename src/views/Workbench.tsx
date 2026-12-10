@@ -1,11 +1,11 @@
-import { Maximize, Minus, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { LayoutGrid, Maximize, Minus, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { toast } from "sonner";
 import { Button, Input, Menu, Popover } from "@/components/ui";
 import { hasKey, sortIntoTree } from "@/lib/ai";
 import { dayKey } from "@/lib/dates";
 import { useNav } from "@/lib/nav";
-import { isInside, nodePath, nodes, PATH_SEP, placements, setTopicNode, workbenchData, type Task, type Topic, type TreeNode } from "@/lib/repo";
+import { isInside, nodePath, nodes, PATH_SEP, placements, setTopicNode, setTopicOffset, workbenchData, type Task, type Topic, type TreeNode } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
 import { useLocal, useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -63,19 +63,40 @@ function elbow(x1: number, y1: number, x2: number, y2: number, midY: number) {
   return `M${x1} ${y1} V${midY - r} Q${x1} ${midY} ${x1 + s * r} ${midY} H${x2 - s * r} Q${x2} ${midY} ${x2} ${midY + r} V${y2}`;
 }
 
-/** Kästchen mit Lasche. t = 0 (zu) bis 1 (Lasche draußen) */
+/** Kästchen mit Lasche. t = 0 (zu) bis 1 (Lasche draußen). Die Lasche wächst mit flachen, weichen Flanken heraus. */
 function blobPath(w: number, h: number, t: number) {
   const r = 12;
   const cx = w / 2;
-  const tw = 15;
-  const f = 9 * t;
-  const depth = 30 * t;
-  const ry = Math.max(0.01, 15 * t);
-  const ys = h + depth - ry;
-  return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + tw + f} Q${cx + tw} ${h} ${cx + tw} ${h + f} V${ys} A${tw} ${ry} 0 0 1 ${cx - tw} ${ys} V${h + f} Q${cx - tw} ${h} ${cx - tw - f} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
+  const rr = 13; // Radius unten an der Lasche
+  const F = 26 * t; // wie weit die Flanke ausläuft
+  const D = 26 * t; // wie tief die Lasche reicht
+  const ry = Math.max(0.01, rr * t);
+  const ys = h + D - ry;
+  return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + rr + F} C${cx + rr + F * 0.35} ${h} ${cx + rr} ${h + (ys - h) * 0.25} ${cx + rr} ${ys} A${rr} ${ry} 0 0 1 ${cx - rr} ${ys} C${cx - rr} ${h + (ys - h) * 0.25} ${cx - rr - F * 0.35} ${h} ${cx - rr - F} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
 }
 
-function layout(all: TreeNode[], tops: Topic[], open: Task[]) {
+/** Verbindung von einem Kasten (Mitte unten) zu einem Kind (Mitte oben) */
+function conn(x1: number, y1: number, x2: number, y2: number) {
+  if (y2 - y1 >= 2 * R + 6) return elbow(x1, y1, x2, y2, y1 + Math.min(GAP_Y / 2, (y2 - y1) / 2));
+  const k = Math.max(40, Math.abs(y2 - y1) / 2 + 30);
+  return `M${x1} ${y1} C${x1} ${y1 + k} ${x2} ${y2 - k} ${x2} ${y2}`;
+}
+
+/** Verbindung von einem Kasten zu einem Thema (links in der Mitte) */
+function leafConn(x1: number, y1: number, lx: number, ly: number) {
+  const sx = lx - 14;
+  const midY = y1 + GAP_Y / 2;
+  if (ly - midY < 2 * R + 2 || Math.abs(sx - x1) < 2 * R) {
+    if (Math.abs(sx - x1) < 2 * R && ly - y1 > 2 * R) return `M${x1} ${y1} V${ly - R} Q${x1} ${ly} ${x1 + R} ${ly} H${lx}`;
+    return `M${x1} ${y1} C${x1} ${y1 + 50} ${lx - 50} ${ly} ${lx} ${ly}`;
+  }
+  const s1 = Math.sign(sx - x1);
+  return `M${x1} ${y1} V${midY - R} Q${x1} ${midY} ${x1 + s1 * R} ${midY} H${sx - s1 * R} Q${sx} ${midY} ${sx} ${midY + R} V${ly - R} Q${sx} ${ly} ${sx + R} ${ly} H${lx}`;
+}
+
+export type Preview = { kind: "node" | "topic"; id: number; dx: number; dy: number } | null;
+
+function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
   const today = dayKey();
   const kids = new Map<number, TreeNode[]>();
   for (const n of all) {
@@ -143,54 +164,61 @@ function layout(all: TreeNode[], tops: Topic[], open: Task[]) {
 
   const items: (NodeItem | LeafItem)[] = [];
   const edges: Edge[] = [];
-  const place = (t: T, left: number) => {
+  const place = (t: T, left: number, ox: number, oy: number, parent: NodeItem | null) => {
     const id = t.node?.id ?? 0;
+    // eigener Versatz (frei verschoben) plus der von oben geerbte
+    let dx = ox + (t.node?.dx ?? 0);
+    let dy = oy + (t.node?.dy ?? 0);
+    if (pv?.kind === "node" && pv.id === id) {
+      dx += pv.dx;
+      dy += pv.dy;
+    }
     const cx = left + t.sw / 2;
     const y = levelY[t.level];
     const s = sum.get(id)!;
     const ch = kids.get(id) ?? [];
     const lv = topicsAt.get(id) ?? [];
     const collapsed = !!t.node?.collapsed && (ch.length > 0 || lv.length > 0);
-    items.push({
+    const me: NodeItem = {
       kind: "node",
       id,
       name: t.node?.name ?? "Meine Arbeit",
       sub: subText(t.node, ch.length, lv.length, s, collapsed),
       level: t.level,
-      x: cx - t.w / 2,
-      y,
+      x: cx - t.w / 2 + dx,
+      y: y + dy,
       w: t.w,
       h: t.h,
       collapsed,
       hasKids: ch.length > 0 || lv.length > 0,
       overdue: s.overdue,
-    });
+    };
+    items.push(me);
+    if (parent) edges.push({ d: conn(parent.x + parent.w / 2, parent.y + parent.h, me.x + me.w / 2, me.y) });
     const cw = t.children.reduce((a, c) => a + ("sw" in c ? c.sw : c.w), 0) + GAP_X * Math.max(0, t.children.length - 1);
     let x = cx - cw / 2;
-    const by = y + t.h;
     const cy = levelY[t.level + 1];
-    const midY = by + GAP_Y / 2;
     for (const c of t.children) {
       if ("sw" in c) {
-        edges.push({ d: elbow(cx, by, x + c.sw / 2, cy, midY) });
-        place(c, x);
+        place(c, x, dx, dy, me);
         x += c.sw + GAP_X;
       } else {
-        const spine = x + 8;
-        const lastY = cy + (c.leaves.length - 1) * (LEAF_H + LEAF_GAP) + LEAF_H / 2;
-        edges.push({ d: elbow(cx, by, spine, cy - 2, midY) + ` V${lastY - R}` });
         c.leaves.forEach((tp, i) => {
-          const ly = cy + i * (LEAF_H + LEAF_GAP);
-          const mid = ly + LEAF_H / 2;
-          edges.push({ d: `M${spine} ${mid - R} Q${spine} ${mid} ${spine + R} ${mid} H${x + LEAF_INDENT}` });
+          let lx = x + LEAF_INDENT + dx + (tp.wb_dx ?? 0);
+          let ly = cy + i * (LEAF_H + LEAF_GAP) + dy + (tp.wb_dy ?? 0);
+          if (pv?.kind === "topic" && pv.id === tp.id) {
+            lx += pv.dx;
+            ly += pv.dy;
+          }
+          edges.push({ d: leafConn(me.x + me.w / 2, me.y + me.h, lx, ly + LEAF_H / 2) });
           const ks = openOf.get(tp.id) ?? [];
-          items.push({ kind: "leaf", topic: tp, open: ks.length, overdue: ks.some((k) => k.due && k.due < today), x: x + LEAF_INDENT, y: ly, w: c.w - LEAF_INDENT, h: LEAF_H });
+          items.push({ kind: "leaf", topic: tp, open: ks.length, overdue: ks.some((k) => k.due && k.due < today), x: lx, y: ly, w: c.w - LEAF_INDENT, h: LEAF_H });
         });
         x += c.w + GAP_X;
       }
     }
   };
-  place(root, 0);
+  place(root, 0, 0, 0, null);
   return { items, edges };
 }
 
@@ -207,7 +235,7 @@ function subText(n: TreeNode | null, nKids: number, nLeaves: number, s: { open: 
 type Drag =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { kind: "link"; from: number; sx: number; sy: number; moved: boolean }
-  | { kind: "topic"; topic: Topic; sx: number; sy: number; moved: boolean }
+  | { kind: "topic"; topic: Topic; sx: number; sy: number; moved: boolean; inTree: boolean }
   | { kind: "node"; id: number; sx: number; sy: number; moved: boolean };
 
 export function Workbench() {
@@ -228,7 +256,8 @@ export function Workbench() {
   const all = data?.nodes ?? [];
   const strands = all.filter((n) => n.parent_id == null);
   const unplaced = (data?.topics ?? []).filter((t) => !t.node_id || !all.some((n) => n.id === t.node_id));
-  const { items, edges } = useMemo(() => (data ? layout(data.nodes, data.topics, data.open) : { items: [], edges: [] }), [data]);
+  const [pv, setPv] = useState<Preview>(null);
+  const { items, edges } = useMemo(() => (data ? layout(data.nodes, data.topics, data.open, pv) : { items: [], edges: [] }), [data, pv]);
 
   const toWorld = (cx: number, cy: number) => {
     const r = box.current!.getBoundingClientRect();
@@ -346,12 +375,18 @@ export function Workbench() {
 
   /* ---------- Ziehen ---------- */
 
-  const findTarget = (cx: number, cy: number) => {
-    const el = document.elementFromPoint(cx, cy)?.closest("[data-node]") as HTMLElement | null;
-    if (!el) return null;
-    const id = Number(el.dataset.node);
-    return id === 0 ? { kind: "root" as const, id: 0 } : { kind: "node" as const, id };
+  /** Kasten unter dem Mauszeiger, ohne den gerade gezogenen (und was daran hängt) */
+  const findTarget = (cx: number, cy: number, skipNode?: number) => {
+    for (const raw of document.elementsFromPoint(cx, cy)) {
+      const el = (raw as HTMLElement).closest("[data-node]") as HTMLElement | null;
+      if (!el) continue;
+      const id = Number(el.dataset.node);
+      if (skipNode && id && isInside(id, skipNode, all)) continue;
+      return id === 0 ? { kind: "root" as const, id: 0 } : { kind: "node" as const, id };
+    }
+    return null;
   };
+  const skipOf = (d: Drag) => (d.kind === "node" ? d.id : undefined);
 
   useEffect(() => {
     if (!drag) return;
@@ -364,17 +399,24 @@ export function Workbench() {
       if (moved !== drag.moved) setDrag({ ...drag, moved } as Drag);
       if (moved) {
         setPt(toWorld(e.clientX, e.clientY));
-        setTarget(findTarget(e.clientX, e.clientY));
+        const tg = findTarget(e.clientX, e.clientY, skipOf(drag));
+        // beim freien Verschieben eines Themas zählt nur ein anderer Ast als Ziel
+        setTarget(drag.kind === "topic" && drag.inTree && tg?.kind === "node" && tg.id === drag.topic.node_id ? null : tg);
+        if (drag.kind === "node" || (drag.kind === "topic" && drag.inTree))
+          setPv({ kind: drag.kind, id: drag.kind === "node" ? drag.id : drag.topic.id, dx: (e.clientX - drag.sx) / view.k, dy: (e.clientY - drag.sy) / view.k });
       }
     };
     const up = async (e: PointerEvent) => {
       const d = drag;
-      const tg = d.kind !== "pan" && d.moved ? findTarget(e.clientX, e.clientY) : null;
+      const tg = d.kind !== "pan" && d.moved ? findTarget(e.clientX, e.clientY, skipOf(d)) : null;
+      const ddx = d.kind !== "pan" ? (e.clientX - d.sx) / view.k : 0;
+      const ddy = d.kind !== "pan" ? (e.clientY - d.sy) / view.k : 0;
       setDrag(null);
       setPt(null);
       setTarget(null);
       if (d.kind === "pan") return;
       if (!d.moved) {
+        setPv(null);
         // Klick
         if (d.kind === "link") {
           const n = all.find((x) => x.id === d.from);
@@ -397,13 +439,14 @@ export function Workbench() {
           await nodes.setCollapsed(d.from, false);
         }
       } else if (d.kind === "topic") {
-        if (tg?.kind === "node") {
-          await moveTopic(d.topic, tg.id);
-        }
+        if (tg?.kind === "node" && tg.id !== d.topic.node_id) await moveTopic(d.topic, tg.id);
+        else if (d.inTree) await setTopicOffset(d.topic.id, (d.topic.wb_dx ?? 0) + ddx, (d.topic.wb_dy ?? 0) + ddy);
       } else if (d.kind === "node") {
-        if (tg?.kind === "root") await moveNode(d.id, null);
-        else if (tg?.kind === "node" && tg.id !== d.id) await moveNode(d.id, tg.id);
+        const n = all.find((x) => x.id === d.id);
+        if (tg?.kind === "node" && tg.id !== d.id && tg.id !== n?.parent_id) await moveNode(d.id, tg.id);
+        else if (n) await nodes.setOffset(n.id, (n.dx ?? 0) + ddx, (n.dy ?? 0) + ddy);
       }
+      setPv(null);
     };
     window.addEventListener("pointermove", mv);
     window.addEventListener("pointerup", up);
@@ -464,6 +507,16 @@ export function Workbench() {
             <Plus size={14} />
           </button>
         </div>
+        <button
+          onClick={async () => {
+            await nodes.resetOffsets();
+            toast("Alles wieder ordentlich angeordnet");
+          }}
+          title="Verschobene Kacheln wieder automatisch anordnen"
+          className="flex items-center gap-1.5 rounded-lg bg-hover px-2.5 py-1 hover:bg-press hover:text-ink"
+        >
+          <LayoutGrid size={13} /> Ordnen
+        </button>
         <button onClick={fit} className="flex items-center gap-1.5 rounded-lg bg-hover px-2.5 py-1 hover:bg-press hover:text-ink">
           <Maximize size={13} /> Alles zeigen
         </button>
@@ -505,12 +558,12 @@ export function Workbench() {
                 data-topic={it.topic.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  setDrag({ kind: "topic", topic: it.topic, sx: e.clientX, sy: e.clientY, moved: false });
+                  setDrag({ kind: "topic", topic: it.topic, sx: e.clientX, sy: e.clientY, moved: false, inTree: true });
                 }}
                 className={cn(
                   "absolute flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[9px] border border-line bg-[#2b2b29] px-2.5 text-[14px] hover:border-[#5a5853]",
                   nav.sel?.kind === "topic" && nav.sel.id === it.topic.id && "border-acc/70",
-                  drag?.kind === "topic" && drag.moved && drag.topic.id === it.topic.id && "opacity-40",
+                  drag?.kind === "topic" && drag.moved && drag.topic.id === it.topic.id && "pointer-events-none z-10 shadow-[0_10px_26px_#0009]",
                   !it.open && "text-mute",
                 )}
                 style={{ left: it.x, top: it.y, height: it.h, minWidth: it.w }}
@@ -536,7 +589,7 @@ export function Workbench() {
                 hot={hover === it.id || linkFrom?.id === it.id}
                 isTarget={target?.kind === "node" && target.id === it.id && (drag?.kind !== "link" || drag.from !== it.id)}
                 editing={editing === it.id}
-                dim={drag?.kind === "node" && drag.moved && drag.id === it.id}
+                dim={drag?.kind === "node" && drag.moved && isInside(it.id, drag.id, all)}
                 onHover={(v) => !dragging && setHover(v ? it.id : null)}
                 onTabDown={(e) => {
                   e.stopPropagation();
@@ -544,7 +597,7 @@ export function Workbench() {
                 }}
                 onBodyDown={(e) => {
                   e.stopPropagation();
-                  if (it.level > 1) setDrag({ kind: "node", id: it.id, sx: e.clientX, sy: e.clientY, moved: false });
+                  setDrag({ kind: "node", id: it.id, sx: e.clientX, sy: e.clientY, moved: false });
                 }}
                 onRename={async (name) => {
                   setEditing(null);
@@ -557,7 +610,7 @@ export function Workbench() {
             ),
           )}
 
-          {drag?.kind === "topic" && drag.moved && pt && (
+          {drag?.kind === "topic" && !drag.inTree && drag.moved && pt && (
             <div className="pointer-events-none absolute rotate-[-3deg] whitespace-nowrap rounded-[9px] border border-acc bg-press px-2.5 py-1 text-[14px] shadow-[0_12px_30px_#000a]" style={{ left: pt.x + 8, top: pt.y + 8 }}>
               {drag.topic.name}
             </div>
@@ -577,7 +630,7 @@ export function Workbench() {
                 data-topic={t.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  setDrag({ kind: "topic", topic: t, sx: e.clientX, sy: e.clientY, moved: false });
+                  setDrag({ kind: "topic", topic: t, sx: e.clientX, sy: e.clientY, moved: false, inTree: false });
                 }}
                 className="cursor-grab truncate rounded-md px-1 py-0.5 hover:bg-hover"
               >
@@ -630,7 +683,7 @@ function NodeBox({
       data-node={it.id}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
-      className={cn("group absolute", dim && "opacity-40")}
+      className={cn("group absolute", dim && "pointer-events-none z-10 drop-shadow-[0_10px_20px_#0009]")}
       style={{ left: it.x, top: it.y, width: it.w, height: it.h + 34 }}
     >
       <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={it.w} height={it.h}>
@@ -642,7 +695,7 @@ function NodeBox({
         />
       </svg>
       {/* Körper */}
-      <div onPointerDown={onBodyDown} onDoubleClick={onEdit} className={cn("absolute inset-x-0 top-0 grid place-items-center px-3 text-center", it.level > 1 && "cursor-move")} style={{ height: it.h }}>
+      <div onPointerDown={onBodyDown} onDoubleClick={onEdit} className="absolute inset-x-0 top-0 grid cursor-move place-items-center px-3 text-center" style={{ height: it.h }}>
         <div className="min-w-0">
           {editing ? (
             <input
