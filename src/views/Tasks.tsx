@@ -19,8 +19,8 @@ const ORDER = ["Überfällig", "Heute", "Diese Woche", "Später", "Ohne Frist"];
 
 export function Tasks() {
   const { data: open = [] } = useQuery(() => tasks.open(), []);
-  const [showDone, setShowDone] = useState(false);
-  const { data: done = [] } = useQuery(async () => (showDone ? tasks.done(60) : []), [showDone]);
+  const [doneLimit, setDoneLimit] = useState(20);
+  const { data: done = [] } = useQuery(() => tasks.done(doneLimit + 1), [doneLimit]);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
 
@@ -63,15 +63,20 @@ export function Tasks() {
       ))}
       {!open.length && <div className="font-hand mt-10 text-center text-[1.5rem] text-dim">alles erledigt. wirklich alles.</div>}
 
-      <button onClick={() => setShowDone(!showDone)} className="mt-8 text-[0.9rem] text-dim hover:text-ink">
-        {showDone ? "Erledigte ausblenden" : "Erledigte anzeigen"}
-      </button>
-      {showDone && (
-        <div className="mt-2">
-          {done.map((t) => (
-            <TaskRow key={t.id} t={t} />
-          ))}
-        </div>
+      {done.length > 0 && (
+        <section className="mt-10">
+          <h3 className="mb-1 text-[0.93rem] font-medium text-dim">Erledigt</h3>
+          <div className="opacity-55 transition-opacity hover:opacity-80">
+            {done.slice(0, doneLimit).map((t) => (
+              <TaskRow key={t.id} t={t} />
+            ))}
+          </div>
+          {done.length > doneLimit && (
+            <button onClick={() => setDoneLimit(doneLimit + 40)} className="mt-2 px-3 text-[0.9rem] text-dim hover:text-ink">
+              Weitere anzeigen
+            </button>
+          )}
+        </section>
       )}
     </div>
   );

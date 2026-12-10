@@ -1,6 +1,14 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.2.1",
+    date: "2026-12-10",
+    items: [
+      "Erledigte Aufgaben stehen jetzt immer unten in der Aufgabenliste, etwas ausgegraut.",
+      "Umlaute aus dem Salesforce Audit Trail werden richtig gelesen. Einfach die CSV nochmal importieren, dann werden die Einträge repariert, ohne doppelt zu werden.",
+    ],
+  },
+  {
     version: "0.2.0",
     date: "2026-12-10",
     items: [

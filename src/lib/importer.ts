@@ -13,6 +13,18 @@ import { changed } from "./store";
 
 /* ---------------- CSV ---------------- */
 
+/** Salesforce liefert je nach Einstellung UTF-8 oder Windows-1252. Erst UTF-8 streng versuchen, sonst Windows-1252. */
+export function decodeText(buf: ArrayBuffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buf);
+  }
+}
+
+/** So sahen Texte aus, die früher falsch (als UTF-8) gelesen wurden: jedes Sonderzeichen wurde zu \uFFFD. */
+const broken = (s: string) => s.replace(/[^\x00-\x7F]/g, "\uFFFD");
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -132,6 +144,19 @@ export function groupAudit(rows: AuditRow[]): AuditGroup[] {
 
 export async function importAudit(groups: AuditGroup[]) {
   const d = await db();
+  // Reparatur: früher mit kaputten Umlauten importierte Datensätze auf die richtigen Schlüssel umstellen
+  for (const sec of new Set(groups.map((g) => g.section))) {
+    if (broken(sec) === sec) continue;
+    await d.execute("UPDATE topics SET source_key = $1, name = $2 WHERE source_key = $3", [
+      "audit-topic:" + sec,
+      "Setup: " + sec,
+      "audit-topic:" + broken(sec),
+    ]);
+  }
+  for (const g of groups) {
+    if (broken(g.key) === g.key) continue;
+    await d.execute("UPDATE tasks SET source_key = $1 WHERE source_key = $2", [g.key, broken(g.key)]);
+  }
   const topicIds = new Map<string, number>();
   for (const g of groups) {
     if (!topicIds.has(g.section)) {

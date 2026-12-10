@@ -6,6 +6,7 @@ import { hasKey } from "@/lib/ai";
 import { fmtDate } from "@/lib/dates";
 import {
   analyzeBackfill,
+  decodeText,
   applyBackfill,
   groupAudit,
   importAudit,
@@ -184,7 +185,7 @@ function Audit() {
   }, [groups]);
 
   async function onFile(f: File) {
-    const text = await f.text();
+    const text = decodeText(await f.arrayBuffer());
     const p = parseAuditTrail(text);
     if (!p.rows.length) {
       toast.error("In der Datei habe ich keine Audit-Trail-Einträge gefunden.");

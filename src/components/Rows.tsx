@@ -42,7 +42,7 @@ export function TaskRow({ t, showTopic = true, circle }: { t: Task; showTopic?: 
       className={cn("group flex items-center gap-3 rounded-[10px] px-3 py-2.5 hover:bg-hover", active && "bg-hover")}
     >
       <Checkbox checked={!!t.done_at} onChange={(v) => toggleTask(t, v)} label="Erledigt" />
-      <span className={cn("min-w-0 flex-1 truncate", t.done_at && "text-dim line-through decoration-dim")}>{t.title}</span>
+      <span className={cn("min-w-0 flex-1 truncate", t.done_at && "text-mute line-through decoration-dim/60")}>{t.title}</span>
       {t.is_win ? <Star size={13} className="shrink-0 fill-acc text-acc" /> : null}
       {showTopic && t.topic_name && <span className="max-w-[180px] shrink truncate text-[0.82rem] text-dim">{t.topic_name}</span>}
       {!t.done_at && <DueLabel due={t.due} time={t.due_time} circle={circle} />}
