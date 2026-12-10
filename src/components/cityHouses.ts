@@ -416,7 +416,7 @@ export function drawSpecialArt(
   ctx: Ctx,
   kind: SpecialKind,
   l: LotLike,
-  o: { dark: number; t: number; floors: number; chimneys: number; letters: number },
+  o: { dark: number; t: number; floors: number; chimneys: number; letters: number; plain?: boolean },
 ): number {
   const { dark, t } = o;
   const U = (u: number) => l.i + u;
@@ -509,11 +509,15 @@ export function drawSpecialArt(
         ctx.fill();
       }
       box(ctx, U(0.47), V(0.47), U(0.53), V(0.53), 3, 6, "#e9e2d6", dark);
-      box(ctx, U(0.12), V(0.8), U(0.3), V(0.86), 0, 2.5, "#a7714f", dark);
-      box(ctx, U(0.8), V(0.12), U(0.86), V(0.3), 0, 2.5, "#a7714f", dark);
-      cubeTree(ctx, U(0.14), V(0.14), 0.85, dark);
-      cubeTree(ctx, U(0.86), V(0.86), 0.85, dark);
-      cubeTree(ctx, U(0.86), V(0.5), 0.7, dark);
+      if (!o.plain) {
+        box(ctx, U(0.12), V(0.8), U(0.3), V(0.86), 0, 2.5, "#a7714f", dark);
+        box(ctx, U(0.8), V(0.12), U(0.86), V(0.3), 0, 2.5, "#a7714f", dark);
+      }
+      if (!o.plain) {
+        cubeTree(ctx, U(0.14), V(0.14), 0.85, dark);
+        cubeTree(ctx, U(0.86), V(0.86), 0.85, dark);
+        cubeTree(ctx, U(0.86), V(0.5), 0.7, dark);
+      }
       return 18;
     }
     case "kraftwerk": {

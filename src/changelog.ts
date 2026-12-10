@@ -5,7 +5,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     date: "2026-12-10",
     items: [
       "Deine Stadt lebt: Der Werkbericht zeigt jetzt eine bunte Stadt von schräg oben, mit Straßen, Laternen, Hecken, Bäumen, Leuten und Autos. Ziehen zum Verschieben, Mausrad zum Zoomen.",
-      "Je mehr Aufwand ein Thema hat, desto größer wird das Gebäude: Baustelle, Bungalow, Familienhaus mit Garage, moderne Villa, Mehrfamilienhaus, Hochhaus. Wo noch etwas offen ist, steht ein Kran.",
+      "Je mehr Aufwand ein Thema hat, desto größer das Gebäude: Wohnhaus, öffentliches Gebäude (Schule, Kino, Hotel, Rathaus …) oder Hochhaus. Solange noch Aufgaben offen sind, sieht man es in Bauphasen wachsen: Baugrube, Rohbau, Mauern, Gerüst, fertig.",
       "Ist etwas überfällig, brennt es auf dem Dach und die Feuerwehr rückt aus. Polizei wächst mit Benutzern und Rechten, das Kraftwerk mit Flows und Schnittstellen, die Post sammelt Briefe von Leuten, denen du geholfen hast.",
       "Tag und Nacht richten sich nach der echten Uhrzeit. Nachts leuchten die Fenster, oben rechts kannst du umschalten.",
     ],

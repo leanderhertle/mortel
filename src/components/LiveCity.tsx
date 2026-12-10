@@ -4,6 +4,7 @@ import type { CityTopic } from "@/lib/repo";
 import { cn } from "@/lib/utils";
 import { TW, TH, hash, rng, mix, P, poly, box, type Ctx } from "./cityArt";
 import { drawHouse, drawSpecialArt, cubeTree } from "./cityHouses";
+import { assignLines, lineLabel, ready, sprite, stageOf, STAGE_LABEL, type Sprite } from "./cityAssets";
 
 /* ------------------------------------------------------------------ *
  *  Lebendige Stadt: isometrisch, Canvas 2D, eigene Zeichnung.
@@ -27,6 +28,8 @@ interface Lot {
   h: number;
   seed: number;
   hull?: [number, number][];
+  line?: string;
+  stage?: number;
 }
 
 export const TIERS = ["Baustelle", "Bungalow", "Familienhaus", "Villa", "Mehrfamilienhaus", "Hochhaus"];
@@ -51,6 +54,7 @@ interface World {
   isRoad: (i: number, j: number) => boolean;
   roads: [number, number][];
   station: Lot;
+  policeScore: number;
   police: { floors: number; officers: number };
   power: { chimneys: number };
   post: { letters: number; postmen: number };
@@ -77,8 +81,8 @@ function buildWorld(data: CityInput, perStone: number): World {
 
   const need = topics.length + 5;
   const B = Math.max(3, Math.ceil(Math.sqrt((need * 1.35) / 4)));
-  const G = 3 * B + 1;
-  const isRoad = (i: number, j: number) => i % 3 === 0 || j % 3 === 0;
+  const G = 3 * B - 1;
+  const isRoad = (i: number, j: number) => i % 3 === 2 || j % 3 === 2;
   const roads: [number, number][] = [];
   const free: Lot[] = [];
   const c = (G - 1) / 2;
@@ -88,9 +92,20 @@ function buildWorld(data: CityInput, perStone: number): World {
         roads.push([i, j]);
         continue;
       }
-      const ri = i % 3 === 1 ? i - 1 : i + 1;
-      free.push({ i, j, road: [ri, j], tier: 0, h: 0, seed: hash(i * 977 + j) });
+      free.push({ i, j, road: [0, 0], tier: 0, h: 0, seed: hash(i * 977 + j) });
     }
+  for (const l of free) {
+    let best = roads[0];
+    let bd = 1e9;
+    for (const r of roads) {
+      const d = Math.abs(r[0] - l.i) + Math.abs(r[1] - l.j);
+      if (d < bd) {
+        bd = d;
+        best = r;
+      }
+    }
+    l.road = best;
+  }
   const dist = (l: Lot) => Math.hypot(l.i + 0.5 - c - 0.5, l.j + 0.5 - c - 0.5) + Math.atan2(l.j - c, l.i - c) * 0.01;
   free.sort((a, b) => dist(a) - dist(b));
 
@@ -137,12 +152,33 @@ function buildWorld(data: CityInput, perStone: number): World {
     if (POWER.test(txt)) powerScore += w;
   }
   const helped = data.extra.helped;
+  const lines = assignLines(topics.map((t) => ({ id: t.id, hours: t.hours })));
+  for (const l of free)
+    if (l.topic) {
+      l.line = lines.get(l.topic.id);
+      l.stage = l.tier === 0 ? 0 : stageOf(l.topic.done_count, l.topic.open_count);
+    }
+  const policeStage = Math.min(4, 1 + Math.floor(policeScore / 4));
+  const postStage = helped === 0 ? 2 : helped < 5 ? 3 : 4;
+  for (const l of free) {
+    if (l.special === "polizei") {
+      l.line = policeStage === 4 ? "polizei_hd" : "oeff3_0";
+      l.stage = policeStage;
+    } else if (l.special === "feuerwache") {
+      l.line = "feuer_hd";
+      l.stage = 4;
+    } else if (l.special === "post") {
+      l.line = "oeff1_1";
+      l.stage = postStage;
+    }
+  }
   return {
     G,
     lots: free,
     isRoad,
     roads,
     station: center[3],
+    policeScore,
     police: { floors: 1 + Math.min(4, Math.floor(policeScore / 6)), officers: Math.min(6, 1 + Math.floor(policeScore / 5)) },
     power: { chimneys: 1 + Math.min(3, Math.floor(powerScore / 8)) },
     post: { letters: helped, postmen: helped > 0 ? 1 + Math.min(2, Math.floor(helped / 12)) : 0 },
@@ -152,8 +188,8 @@ function buildWorld(data: CityInput, perStone: number): World {
 /* ---------------- Farben ---------------- */
 
 const C = {
-  ground: "#d2cabc",
-  lot: "#e6dfd2",
+  ground: "#93b75e",
+  lot: "#a3c46a",
   grass: "#a9c66e",
   grass2: "#9fbe66",
   road: "#6e6b73",
@@ -283,7 +319,7 @@ function crane(ctx: Ctx, i: number, j: number, h: number, t: number, seed: numbe
 /* ---------------- Bewohner und Fahrzeuge ---------------- */
 
 interface Mover {
-  kind: "walker" | "police" | "postman" | "car";
+  kind: "walker" | "police" | "postman" | "car" | "policecar";
   a: [number, number];
   b: [number, number];
   p: number;
@@ -477,6 +513,11 @@ export function LiveCity({
     const cars = 2 + Math.min(10, Math.round(data.extra.recent / 2));
     const paint = ["#8b5e52", "#5f7186", "#c9c1b0", "#6c7b5e", "#3f4248", "#a38152"];
     for (let k = 0; k < cars; k++) movers.push(mk("car", paint[k % paint.length], 0.9 + r() * 0.4, 0.17));
+    const patrols = world.policeScore > 0 ? 1 + (world.police.floors >= 3 ? 1 : 0) : 0;
+    for (let k = 0; k < patrols; k++) movers.push(mk("policecar", "#3d6db0", 1.1, 0.17));
+    // Bilder vorladen
+    for (const n of ["strasse_gerade", "strasse_kreuzung", "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "polizeiauto", "heli"]) sprite(n, !["polizeiauto", "heli"].includes(n));
+    for (const l of world.lots) if (l.line) sprite(l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`);
     s.movers = movers;
 
     const burning = world.lots.filter((l) => l.topic && l.topic.overdue > 0).sort((a, b) => b.topic!.overdue - a.topic!.overdue);
@@ -563,49 +604,68 @@ export function LiveCity({
       }
     };
 
+    const blit = (sp: Sprite, x: number, y: number, ax: number, ay: number, w: number, h: number, dark: number, flip = false) => {
+      ctx.save();
+      ctx.translate(x, y);
+      if (flip) ctx.scale(-1, 1);
+      ctx.drawImage(sp.day, -ax, -ay, w, h);
+      if (dark > 0.02 && sp.night.complete && sp.night.naturalWidth) {
+        ctx.globalAlpha = dark;
+        ctx.drawImage(sp.night, -ax, -ay, w, h);
+      }
+      ctx.restore();
+    };
+    const tile = (sp: Sprite, i: number, j: number, dark: number, flip: boolean) => {
+      const m = sp.m;
+      const k = (TW * 1.02) / m.pw!;
+      const [x, y] = P(i + 0.5, j + 0.5);
+      blit(sp, x, y, m.cx! * k, m.py! * k, m.w * k, m.h * k, dark, flip);
+    };
+    let curDark = 0;
+    const building = (sp: Sprite, i: number, j: number) => {
+      const m = sp.m;
+      const k = (TW * 0.98) / m.pw!;
+      const [x, y] = P(i + 0.5, j + 0.5);
+      blit(sp, x, y, m.cx! * k, m.py! * k, m.w * k, m.h * k, curDark);
+      const x0 = x - m.cx! * k;
+      const y0 = y - m.py! * k;
+      return { top: m.py! * k, x0, x1: x0 + m.w * k, y0, y1: y0 + m.h * k };
+    };
+    /** Deko: Breite in Kachelbreiten, Fußpunkt bei (fi, fj) */
+    const deco = (name: string, fi: number, fj: number, width: number, flip = false) => {
+      const sp = sprite(name);
+      if (!ready(sp)) return;
+      const k = (width * TW) / sp!.m.w;
+      const [x, y] = P(fi, fj);
+      blit(sp!, x, y, (sp!.m.w * k) / 2, sp!.m.h * k * 0.94, sp!.m.w * k, sp!.m.h * k, curDark, flip);
+    };
+    const useSprites = () => ready(sprite("strasse_gerade")) && ready(sprite("strasse_kreuzung"));
+
     const draw = () => {
       const dark = s.mode === "tag" ? 0 : s.mode === "nacht" ? 1 : darknessAt(new Date());
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#d97757";
+      curDark = dark;
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(dpr * s.z, 0, 0, dpr * s.z, dpr * s.ox, dpr * s.oy);
       const G = world.G;
 
-      // Boden
+      // Boden: Erdkante unten, dann Kacheln von hinten nach vorne
+      const gfx = useSprites();
+      poly(ctx, [P(0, G), P(G, G), P(G, G, -12), P(0, G, -12)], mix("#9a6a45", 1, dark));
+      poly(ctx, [P(G, 0), P(G, G), P(G, G, -12), P(G, 0, -12)], mix("#7a5236", 1, dark));
       const lotAt = new Map<number, Lot>();
       for (const l of world.lots) lotAt.set(l.i * 4096 + l.j, l);
-      for (let i = 0; i < G; i++)
-        for (let j = 0; j < G; j++) {
+      for (let sum = 0; sum <= 2 * G - 2; sum++)
+        for (let i = Math.max(0, sum - G + 1); i <= Math.min(G - 1, sum); i++) {
+          const j = sum - i;
           const d: [number, number][] = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)];
           if (world.isRoad(i, j)) {
-            poly(ctx, d, mix(C.road, 1, dark));
-            const along = j % 3 === 0 && i % 3 !== 0 ? "i" : i % 3 === 0 && j % 3 !== 0 ? "j" : null;
-            if (along) {
-              ctx.strokeStyle = mix(C.line, 1, dark * 0.7);
-              ctx.lineWidth = 0.8;
-              ctx.setLineDash([4, 5]);
-              ctx.beginPath();
-              const [a, b] = along === "i" ? [P(i, j + 0.5), P(i + 1, j + 0.5)] : [P(i + 0.5, j), P(i + 0.5, j + 1)];
-              ctx.moveTo(a[0], a[1]);
-              ctx.lineTo(b[0], b[1]);
-              ctx.stroke();
-              ctx.setLineDash([]);
-            }
-            // Bordsteine
-            ctx.strokeStyle = mix(C.curb, 1, dark);
-            ctx.lineWidth = 1.4;
-            const edge = (ni: number, nj: number, p1: [number, number], p2: [number, number]) => {
-              if (ni < 0 || nj < 0 || ni >= G || nj >= G || world.isRoad(ni, nj)) return;
-              ctx.beginPath();
-              ctx.moveTo(p1[0], p1[1]);
-              ctx.lineTo(p2[0], p2[1]);
-              ctx.stroke();
-            };
-            edge(i + 1, j, P(i + 1, j), P(i + 1, j + 1));
-            edge(i - 1, j, P(i, j), P(i, j + 1));
-            edge(i, j + 1, P(i, j + 1), P(i + 1, j + 1));
-            edge(i, j - 1, P(i, j), P(i + 1, j));
+            const cross = i % 3 === 2 && j % 3 === 2;
+            const sp = gfx ? sprite(cross ? "strasse_kreuzung" : "strasse_gerade") : null;
+            if (sp && ready(sp)) tile(sp, i, j, dark, !cross && i % 3 === 2);
+            else poly(ctx, d, mix(C.road, 1, dark));
           } else {
             const l = lotAt.get(i * 4096 + j)!;
             const col = l.special === "platz" ? C.plaza : l.topic || l.special ? C.lot : l.seed < 0.5 ? C.grass : C.grass2;
@@ -616,17 +676,16 @@ export function LiveCity({
       // Lichtkegel der Laternen
       if (dark > 0.2) {
         ctx.globalCompositeOperation = "lighter";
-        for (let i = 0; i < G; i += 3)
-          for (let j = 0; j < G; j += 3) {
-            const [x, y] = P(i + 0.5, j + 0.5);
-            const g = ctx.createRadialGradient(x, y, 0, x, y, 34);
-            g.addColorStop(0, `rgba(255,200,120,${0.22 * dark})`);
-            g.addColorStop(1, "rgba(255,200,120,0)");
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.ellipse(x, y, 34, 17, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
+        for (const [i, j] of world.roads) {
+          const [x, y] = P(i + 0.5, j + 0.5);
+          const g = ctx.createRadialGradient(x, y, 0, x, y, 30);
+          g.addColorStop(0, `rgba(255,200,120,${0.16 * dark})`);
+          g.addColorStop(1, "rgba(255,200,120,0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(x, y, 30, 15, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.globalCompositeOperation = "source-over";
       }
 
@@ -634,8 +693,9 @@ export function LiveCity({
       const items: { d: number; f: () => void }[] = [];
 
       for (const l of world.lots) items.push({ d: l.i + l.j + 1, f: () => drawLot(l) });
-      for (let i = 0; i < G; i += 3)
-        for (let j = 0; j < G; j += 3)
+      if (!gfx)
+      for (let i = 2; i < G; i += 3)
+        for (let j = 2; j < G; j += 3)
           items.push({
             d: i + j + 0.3,
             f: () => {
@@ -660,10 +720,49 @@ export function LiveCity({
           d: fi + fj,
           f: () => {
             const [x, y] = P(fi, fj);
-            if (m.kind === "car") car(ctx, fi, fj, [m.b[0] - m.a[0], m.b[1] - m.a[1]], m.color, dark, t);
+            if (m.kind === "policecar") {
+              const sp = sprite("polizeiauto", false);
+              const di = m.b[0] - m.a[0];
+              const dj = m.b[1] - m.a[1];
+              if (ready(sp)) {
+                const k = (0.42 * TW) / sp!.m.w;
+                blit(sp!, x, y, (sp!.m.w * k) / 2, sp!.m.h * k * 0.8, sp!.m.w * k, sp!.m.h * k, 0, di - dj < 0);
+                if (dark > 0.3 || Math.sin(t * 10) > 0.3) {
+                  ctx.fillStyle = Math.sin(t * 12) > 0 ? "rgba(90,160,255,0.9)" : "rgba(255,80,80,0.9)";
+                  ctx.beginPath();
+                  ctx.arc(x, y - sp!.m.h * k * 0.62, 1.6, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              } else car(ctx, fi, fj, [di, dj], m.color, dark, t, "police");
+            } else if (m.kind === "car") {
+              if (!gfx) car(ctx, fi, fj, [m.b[0] - m.a[0], m.b[1] - m.a[1]], m.color, dark, t);
+            } else if (false) car(ctx, fi, fj, [m.b[0] - m.a[0], m.b[1] - m.a[1]], m.color, dark, t);
             else person(ctx, x, y, m.color, t, m.off + m.speed, dark, m.kind === "police" ? "#1d2a40" : m.kind === "postman" ? "#8a6a2a" : undefined);
           },
         });
+      }
+
+      if (world.police.floors >= 2) {
+        const hs = sprite("heli", false);
+        if (ready(hs)) {
+          const pl = world.lots.find((l) => l.special === "polizei")!;
+          const a = t * 0.25;
+          const ci = pl.i + 0.5 + Math.cos(a) * 2.2;
+          const cj = pl.j + 0.5 + Math.sin(a) * 2.2;
+          items.push({
+            d: 1e6,
+            f: () => {
+              const [gx, gy] = P(ci, cj);
+              ctx.fillStyle = "rgba(40,30,60,0.22)";
+              ctx.beginPath();
+              ctx.ellipse(gx, gy, 9, 4, 0, 0, Math.PI * 2);
+              ctx.fill();
+              const k = (0.55 * TW) / hs!.m.w;
+              const vx = -Math.sin(a) - Math.cos(a); // Bildschirmrichtung der Bewegung
+              blit(hs!, gx, gy - 70 + Math.sin(t * 2) * 2, (hs!.m.w * k) / 2, hs!.m.h * k / 2, hs!.m.w * k, hs!.m.h * k, 0, vx > 0);
+            },
+          });
+        }
       }
 
       for (const tr of s.trucks) {
@@ -696,6 +795,65 @@ export function LiveCity({
       items.sort((a, b) => a.d - b.d);
       for (const it of items) it.f();
 
+      function drawLotSprite(l: Lot, hl: boolean): boolean {
+        if (!l.topic && !l.special) {
+          const r = rng(l.seed);
+          deco("baum", l.i + 0.3 + r() * 0.15, l.j + 0.3 + r() * 0.1, 0.4);
+          if (r() < 0.6) deco("bank", l.i + 0.68, l.j + 0.62, 0.3, r() < 0.5);
+          if (r() < 0.5) deco(r() < 0.5 ? "blumenkasten" : "muell", l.i + 0.3, l.j + 0.8, 0.26, r() < 0.5);
+          if (r() < 0.3) deco("baum", l.i + 0.78, l.j + 0.28, 0.34);
+          return true;
+        }
+        if (l.special === "kraftwerk") return false;
+        if (l.special === "platz") {
+          drawSpecialArt(ctx, "platz", l, { dark, t, floors: 0, chimneys: 0, letters: 0, plain: true });
+          deco("bank", l.i + 0.22, l.j + 0.62, 0.26);
+          deco("bank2", l.i + 0.62, l.j + 0.22, 0.26, true);
+          deco("blumenkasten", l.i + 0.8, l.j + 0.8, 0.26);
+          deco("baum", l.i + 0.2, l.j + 0.2, 0.42);
+          deco("laterne_alt", l.i + 0.85, l.j + 0.5, 0.1);
+          return true;
+        }
+        if (!l.line) return false;
+        const name = l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`;
+        const sp = sprite(name);
+        if (!ready(sp)) return false;
+        if (hl && l.topic) {
+          ctx.globalAlpha = 0.5;
+          poly(ctx, [P(l.i, l.j), P(l.i + 1, l.j), P(l.i + 1, l.j + 1), P(l.i, l.j + 1)], accent);
+          ctx.globalAlpha = 1;
+        }
+        const r = building(sp!, l.i, l.j);
+        l.h = r.top * 0.8;
+        const tp = l.topic;
+        const cx = (r.x0 + r.x1) / 2;
+        const [px] = P(l.i + 0.5, l.j + 0.5);
+        if (tp && (tp.is_win || tp.task_win)) flag(ctx, px, r.y0 + 6, t, accent);
+        if (tp && tp.overdue > 0) {
+          const fy = r.y0 + (r.y1 - r.y0) * 0.14;
+          smoke(ctx, px, fy - 6, t, dark > 0.5 ? "#55555a" : "#7a7670", 7);
+          flames(ctx, px, fy + 2, t);
+        }
+        const pad = (r.x1 - r.x0) * 0.12;
+        l.hull = [
+          [r.x0 + pad, r.y0],
+          [r.x1 - pad, r.y0],
+          [r.x1 - pad, r.y1],
+          [r.x0 + pad, r.y1],
+        ];
+        void cx;
+        if (hl && l.topic) {
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2 / s.z;
+          ctx.beginPath();
+          const d = [P(l.i, l.j), P(l.i + 1, l.j), P(l.i + 1, l.j + 1), P(l.i, l.j + 1)];
+          d.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+          ctx.closePath();
+          ctx.stroke();
+        }
+        return true;
+      }
+
       function drawLot(l: Lot) {
         const m = 0.08;
         const i0 = l.i + m;
@@ -704,6 +862,7 @@ export function LiveCity({
         const j1 = l.j + 1 - m;
         const hl = s.hoverLot === l || (s.focusId != null && l.topic?.id === s.focusId);
         let top = 0;
+        if (gfx && drawLotSprite(l, hl)) return;
 
         if (l.special) {
           top = drawSpecialArt(ctx, l.special, l, { dark, t, floors: world.police.floors, chimneys: world.power.chimneys, letters: world.post.letters });
@@ -963,5 +1122,6 @@ function describe(l: Lot, w: World) {
   if (t.overdue) lines.push(`${t.overdue} überfällig, es brennt!`);
   if (t.is_win || t.task_win) lines.push("Großer Erfolg");
   if (t.id > 0) lines.push("Klicken zum Öffnen");
-  return { title: t.name, kind: `${TIERS[l.tier]}${t.area ? " · " + t.area : ""}`, lines };
+  const kind = l.line ? `${lineLabel(l.line)} · ${STAGE_LABEL[l.stage ?? 4]}` : TIERS[l.tier];
+  return { title: t.name, kind: `${kind}${t.area ? " · " + t.area : ""}`, lines };
 }
