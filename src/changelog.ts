@@ -1,6 +1,16 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.5.2",
+    date: "2026-12-10",
+    items: [
+      "Aufgaben „Nach Themen“: Bereiche als Äste, jedes Thema als Kachel mit Fortschritt, nächster Aufgabe und Frist. Ein Klick klappt die Aufgaben auf.",
+      "„Als Nächstes“ oben zeigt dir drei Aufgaben, mit denen du anfangen kannst: erst Fälliges, dann je ein Schritt aus deinen zuletzt bewegten Themen.",
+      "Die alte Liste gibt es weiter unter „Nach Frist“.",
+      "Themennamen mit „�“ aus dem ersten Audit-Import werden repariert (z. B. „Änderungssets“).",
+    ],
+  },
+  {
     version: "0.5.1",
     date: "2026-12-10",
     items: [

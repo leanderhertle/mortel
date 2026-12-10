@@ -453,3 +453,71 @@ export async function cityData(perStone: number) {
   ]);
   return { topics: ts.map((t) => ({ ...t, hours: Number(t.hours) })), extra: extra ?? { helped: 0, recent: 0, loose_done: 0, loose_overdue: 0, today_done: 0 } };
 }
+
+/* ---------------- Aufgabenbaum ---------------- */
+
+export async function taskTreeData() {
+  const [open, tops, doneCounts] = await Promise.all([
+    tasks.open(),
+    q<Topic>(`SELECT ${TOPIC_COLS} FROM topics t`),
+    q<{ topic_id: number; n: number }>(`SELECT topic_id, count(*) AS n FROM tasks WHERE done_at IS NOT NULL AND topic_id IS NOT NULL GROUP BY topic_id`),
+  ]);
+  return { open, topics: tops, done: new Map(doneCounts.map((d) => [d.topic_id, Number(d.n)])) };
+}
+
+/* ---------------- Reparatur: "�" in Themennamen aus alten CSV-Importen ---------------- */
+
+const FIXES: [RegExp, string][] = [
+  [/�nder/g, "Änder"],
+  [/�ber/g, "Über"],
+  [/�ffentlich/g, "Öffentlich"],
+  [/�bersetz/g, "Übersetz"],
+  [/f�r/g, "für"],
+  [/�ber/g, "über"],
+  [/Gr��e/g, "Größe"],
+  [/gr��e/g, "größe"],
+  [/Schl�ssel/g, "Schlüssel"],
+  [/Benutzeroberfl�che/g, "Benutzeroberfläche"],
+  [/Oberfl�che/g, "Oberfläche"],
+  [/Pr�f/g, "Prüf"],
+  [/pr�f/g, "prüf"],
+  [/L�sch/g, "Lösch"],
+  [/l�sch/g, "lösch"],
+  [/Eintr�ge/g, "Einträge"],
+  [/Auftr�ge/g, "Aufträge"],
+  [/Vertr�ge/g, "Verträge"],
+  [/Gesch�ft/g, "Geschäft"],
+  [/gesch�ft/g, "geschäft"],
+  [/Zust�nd/g, "Zuständ"],
+  [/W�hrung/g, "Währung"],
+  [/Erg�nz/g, "Ergänz"],
+  [/erg�nz/g, "ergänz"],
+];
+
+export async function repairBrokenTopicNames() {
+  const broken = await q<{ id: number; name: string }>(`SELECT id, name FROM topics WHERE name LIKE '%' || char(65533) || '%'`);
+  if (!broken.length) return 0;
+  let n = 0;
+  for (const b of broken) {
+    let name = b.name;
+    for (const [re, rep] of FIXES) name = name.replace(re, rep);
+    // Gibt es das Thema schon richtig geschrieben? Dann zusammenführen.
+    const cands = name.includes("�") ? ["Ä", "Ö", "Ü", "ä", "ö", "ü", "ß"].map((c) => name.replace(/�/g, c)) : [name];
+    let target: { id: number } | null = null;
+    for (const c of cands) {
+      target = await one<{ id: number }>(`SELECT id FROM topics WHERE name = $1 AND id <> $2`, [c, b.id]);
+      if (target) break;
+    }
+    if (target) {
+      await x(`UPDATE tasks SET topic_id = $1 WHERE topic_id = $2`, [target.id, b.id]);
+      await x(`UPDATE entries SET topic_id = $1 WHERE topic_id = $2`, [target.id, b.id]);
+      await x(`DELETE FROM topics WHERE id = $1`, [b.id]);
+      n++;
+    } else if (!name.includes("�")) {
+      await x(`UPDATE topics SET name = $1 WHERE id = $2`, [name, b.id]);
+      n++;
+    }
+  }
+  if (n) changed();
+  return n;
+}

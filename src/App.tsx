@@ -10,7 +10,7 @@ import { TipProvider } from "./components/ui";
 import { DetailPane } from "./details/Details";
 import { processQueue, retryFailed } from "./lib/aiQueue";
 import { NavProvider, useNav } from "./lib/nav";
-import { entries } from "./lib/repo";
+import { entries, repairBrokenTopicNames } from "./lib/repo";
 import { useSettings } from "./lib/settings";
 import { changed } from "./lib/store";
 import { appVersion, autoUpdateCheck, dailyBackup, notificationTick, registerCaptureShortcut } from "./lib/system";
@@ -49,6 +49,7 @@ function Shell() {
           duration: 12000,
         });
       dailyBackup();
+      repairBrokenTopicNames().catch(() => {});
       processQueue();
       setTimeout(autoUpdateCheck, 4000);
       const v = await appVersion();
