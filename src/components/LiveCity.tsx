@@ -16,6 +16,9 @@ export interface CityInput {
   extra: { helped: number; recent: number; loose_done: number; loose_overdue: number; today_done: number };
 }
 
+/** Feuer auf Dächern: vorerst aus, bis es schöne Bilder dafür gibt */
+const SHOW_FIRE = false;
+
 type Special = "feuerwache" | "polizei" | "post" | "kraftwerk" | "platz";
 
 interface Lot {
@@ -708,8 +711,8 @@ export function LiveCity({
           if (!world.inside(i, j)) continue;
           const d: [number, number][] = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)];
           // Erdkante, wo die Stadt endet
-          if (!world.inside(i, j + 1)) poly(ctx, [P(i, j + 1), P(i + 1, j + 1), P(i + 1, j + 1, -12), P(i, j + 1, -12)], mix("#9a6a45", 1, dark));
-          if (!world.inside(i + 1, j)) poly(ctx, [P(i + 1, j), P(i + 1, j + 1), P(i + 1, j + 1, -12), P(i + 1, j, -12)], mix("#7a5236", 1, dark));
+          if (false && !world.inside(i, j + 1)) poly(ctx, [P(i, j + 1), P(i + 1, j + 1), P(i + 1, j + 1, -12), P(i, j + 1, -12)], mix("#9a6a45", 1, dark));
+          if (false && !world.inside(i + 1, j)) poly(ctx, [P(i + 1, j), P(i + 1, j + 1), P(i + 1, j + 1, -12), P(i + 1, j, -12)], mix("#7a5236", 1, dark));
           if (world.isRoad(i, j)) {
             const cross = i % 3 === 2 && j % 3 === 2;
             const sp = gfx ? sprite(cross ? "strasse_kreuzung" : "strasse_gerade") : null;
@@ -856,7 +859,7 @@ export function LiveCity({
                 ctx.fillRect(x - 16, y - fs.m.h * k * 0.75 - 16, 32, 32);
               }
             } else car(ctx, fi, fj, dir, C.red, dark, t, tr.phase === "warten" ? "car" : "truck");
-            if (tr.phase === "loeschen") {
+            if (SHOW_FIRE && tr.phase === "loeschen") {
               const [x0, y0] = P(fi, fj, 10);
               const [x1, y1] = P(tr.target.i + 0.5, tr.target.j + 0.5, tr.target.h * 0.8);
               ctx.fillStyle = "rgba(150,195,235,0.8)";
@@ -911,7 +914,7 @@ export function LiveCity({
         const cx = (r.x0 + r.x1) / 2;
         const [px] = P(l.i + 0.5, l.j + 0.5);
         if (tp && (tp.is_win || tp.task_win)) flag(ctx, px, r.y0 + 6, t, accent);
-        if (tp && tp.overdue > 0) {
+        if (SHOW_FIRE && tp && tp.overdue > 0) {
           const fy = r.y0 + (r.y1 - r.y0) * 0.14;
           smoke(ctx, px, fy - 6, t, dark > 0.5 ? "#55555a" : "#7a7670", 7);
           flames(ctx, px, fy + 2, t);
@@ -1011,7 +1014,7 @@ export function LiveCity({
             crane(ctx, l.i + 0.92, l.j + 0.08, Math.max(36, l.h + 26), t, l.seed, accent, dark);
             top = Math.max(top, l.h + 30);
           }
-          if (tp.overdue > 0) {
+          if (SHOW_FIRE && tp.overdue > 0) {
             const [x, y] = P(l.i + 0.5, l.j + 0.5, l.h);
             smoke(ctx, x, y - 6, t, dark > 0.5 ? "#55555a" : "#7a7670", 7);
             flames(ctx, x, y + 2, t);
@@ -1201,7 +1204,7 @@ function describe(l: Lot, w: World) {
   const t = l.topic!;
   const lines = [`${t.done_count} erledigt · ~${Math.round(t.hours)} Std.`];
   if (t.open_count) lines.push(`${t.open_count} offen, wird noch gebaut`);
-  if (t.overdue) lines.push(`${t.overdue} überfällig, es brennt!`);
+  if (t.overdue) lines.push(`${t.overdue} überfällig, die Feuerwehr ist da`);
   if (t.is_win || t.task_win) lines.push("Großer Erfolg");
   if (t.id > 0) lines.push("Klicken zum Öffnen");
   const kind = l.line ? `${lineLabel(l.line)} · ${STAGE_LABEL[l.stage ?? 4]}` : TIERS[l.tier];

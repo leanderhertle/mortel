@@ -124,7 +124,7 @@ export function Werkbericht() {
         )}
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8rem] text-dim">
           <span>Baustelle mit Kran: da ist noch was offen</span>
-          <span>Rauch und Feuerwehr: etwas ist überfällig</span>
+          <span>Feuerwehr: etwas ist überfällig</span>
           <span>Fahne: großer Erfolg</span>
           <span>Ziehen zum Verschieben, Mausrad zum Zoomen</span>
         </div>
