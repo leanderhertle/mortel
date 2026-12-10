@@ -36,4 +36,4 @@ Die Updates sind signiert. Dafür braucht das Repo die Secrets `TAURI_SIGNING_PR
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE).
+MIT, siehe [LICENSE](LICENSE). Zur Herkunft der Stadtbilder siehe [public/city/HERKUNFT.md](public/city/HERKUNFT.md).
