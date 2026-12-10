@@ -46,6 +46,31 @@ export function chunkPages(pages: string[], maxChars = 24000): string[] {
   return out;
 }
 
+/**
+ * Text an den Überschriften der Handoffs zerschneiden. Eine Überschrift ist eine kurze Zeile mit
+ * "Stand TT.MM.JJJJ", z. B. "Account Engagement (Pardot) – Strang AE (Stand 08.12.2026)".
+ * Findet sich so etwas kaum, wird wie bisher nach Seiten gebündelt.
+ */
+export function splitHandoffs(pages: string[]): { parts: string[]; byHeading: boolean } {
+  const lines = pages.join("\n").split("\n");
+  const isHead = (l: string) => l.length < 220 && /\bStand[:\s]+\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}/i.test(l);
+  const parts: string[] = [];
+  let cur: string[] = [];
+  for (const l of lines) {
+    if (isHead(l) && cur.some((x) => x.trim())) {
+      // Der erste Block vor der ersten Überschrift gehört zum ersten Handoff
+      if (parts.length || cur.some(isHead)) {
+        parts.push(cur.join("\n"));
+        cur = [];
+      }
+    }
+    cur.push(l);
+  }
+  if (cur.some((x) => x.trim())) parts.push(cur.join("\n"));
+  if (parts.length < 3) return { parts: chunkPages(pages), byHeading: false };
+  return { parts, byHeading: true };
+}
+
 export interface HandoffItem {
   kind: "erledigt" | "offen";
   title: string;
@@ -106,7 +131,7 @@ Mach daraus pro Strang:
 - items "erledigt": jede abgeschlossene Arbeit, auch Analysen ("Account Engagement in Prod analysiert und bewertet"), Klärungen, Umsetzungen. Titel kurz mit Verb, Deutsch. hours: realistischer Aufwand, den ein externer Salesforce-Berater dafür abrechnen würde (0.5 bis 16). Als erledigt markierte offene Punkte (durchgestrichen, "erledigt") gehören hierher.
 - items "offen": noch offene Punkte, mit Kürzel (code) falls vorhanden.
 - is_win nur für wirklich große Meilensteine.
-Erfinde nichts. Wenn derselbe Strang mehrfach mit verschiedenen Ständen vorkommt, nimm jeden Stand als eigenen Eintrag mit seinem Datum. Ein Teil kann mitten in einem Handoff beginnen oder enden, dann nimm nur, was eindeutig ist.`;
+Erfinde nichts. Wenn derselbe Strang mehrfach mit verschiedenen Ständen vorkommt, nimm jeden Stand als eigenen Eintrag mit seinem Datum. Meist ist es genau ein Handoff, dann gib genau einen Strang zurück. Lass keinen Handoff aus.`;
 
 export async function analyzeChunk(text: string, s: Settings, knownTopics: string[]): Promise<HandoffStrand[]> {
   const prompt = [
@@ -117,7 +142,15 @@ export async function analyzeChunk(text: string, s: Settings, knownTopics: strin
     "Handoff-Text:",
     text,
   ].join("\n");
-  const raw = await generate(s.ai_model, SYSTEM, prompt, SCHEMA);
+  let raw: string;
+  try {
+    raw = await generate(s.ai_model, SYSTEM, prompt, SCHEMA);
+  } catch (e) {
+    // Zu viele Anfragen auf einmal (kostenloser Schlüssel): kurz warten, einmal nochmal
+    if (!/429|RESOURCE_EXHAUSTED|quota|überlastet|503/i.test(String(e))) throw e;
+    await new Promise((r) => setTimeout(r, 25000));
+    raw = await generate(s.ai_model, SYSTEM, prompt, SCHEMA);
+  }
   const j = JSON.parse(raw) as { strands: HandoffStrand[] };
   const okDate = (d: string | null | undefined) => (/^\d{4}-\d{2}-\d{2}$/.test(d ?? "") && d! <= dayKey() ? d! : null);
   return (j.strands ?? [])

@@ -14,7 +14,7 @@ import {
   type AuditRow,
   type BackfillItem,
 } from "@/lib/importer";
-import { analyzeChunk, applyHandoffs, chunkPages, existingTopicNames, pdfToPages, type HandoffStrand } from "@/lib/handoffs";
+import { analyzeChunk, applyHandoffs, existingTopicNames, pdfToPages, splitHandoffs, type HandoffStrand } from "@/lib/handoffs";
 import { useNav } from "@/lib/nav";
 import { topics } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
@@ -275,6 +275,7 @@ function Handoffs() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [chunks, setChunks] = useState<string[] | null>(null);
   const [pages, setPages] = useState(0);
+  const [byHeading, setByHeading] = useState(false);
   const [progress, setProgress] = useState<{ at: number; failed: number } | null>(null);
   const [strands, setStrands] = useState<HandoffStrand[] | null>(null);
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -285,7 +286,9 @@ function Handoffs() {
     try {
       const p = await pdfToPages(await f.arrayBuffer());
       setPages(p.length);
-      setChunks(chunkPages(p));
+      const sp = splitHandoffs(p);
+      setByHeading(sp.byHeading);
+      setChunks(sp.parts);
       setStrands(null);
     } catch (e) {
       toast.error("PDF ließ sich nicht lesen", { description: String(e) });
@@ -298,17 +301,26 @@ function Handoffs() {
     const known = await existingTopicNames();
     const all: HandoffStrand[] = [];
     let failed = 0;
-    for (let i = 0; i < chunks.length && !stop.current; i++) {
-      setProgress({ at: i, failed });
-      try {
-        const r = await analyzeChunk(chunks[i], s, known);
-        r.forEach((x) => !known.includes(x.topic) && known.push(x.topic));
-        all.push(...r);
-      } catch (e) {
-        failed++;
-        console.warn("Teil fehlgeschlagen", i, e);
+    let next = 0;
+    let finished = 0;
+    // drei Handoffs gleichzeitig, das ist schneller und bleibt unter den Grenzen eines kostenlosen Schlüssels
+    const worker = async () => {
+      while (!stop.current && next < chunks.length) {
+        const i = next++;
+        try {
+          const r = await analyzeChunk(chunks[i], s, [...known]);
+          r.forEach((x) => !known.includes(x.topic) && known.push(x.topic));
+          all.push(...r);
+        } catch (e) {
+          failed++;
+          console.warn("Teil fehlgeschlagen", i, e);
+        }
+        finished++;
+        setProgress({ at: finished, failed });
       }
-    }
+    };
+    setProgress({ at: 0, failed: 0 });
+    await Promise.all([worker(), worker(), worker()]);
     setProgress(null);
     all.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
     setStrands(all);
@@ -403,7 +415,8 @@ function Handoffs() {
       {chunks && (
         <div className="mt-5 rounded-xl bg-card px-4 py-3">
           <div className="serif text-[1.2rem]">
-            {pages} Seiten gelesen, {chunks.length} {chunks.length === 1 ? "Teil" : "Teile"} für Gemini
+            {pages} Seiten gelesen,{" "}
+            {byHeading ? `${chunks.length} Handoffs erkannt` : `${chunks.length} ${chunks.length === 1 ? "Teil" : "Teile"} für Gemini (keine Handoff-Überschriften gefunden)`}
           </div>
           {progress ? (
             <div className="mt-2">
@@ -412,7 +425,7 @@ function Handoffs() {
               </div>
               <div className="mt-1.5 flex justify-between text-[0.86rem] text-dim">
                 <span>
-                  Gemini liest Teil {progress.at + 1} von {chunks.length} …
+                  Gemini hat {progress.at} von {chunks.length} {byHeading ? "Handoffs" : "Teilen"} gelesen{progress.failed ? ` (${progress.failed} fehlgeschlagen)` : ""} …
                 </span>
                 <button onClick={() => (stop.current = true)} className="hover:text-ink">
                   Abbrechen

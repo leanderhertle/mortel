@@ -1,6 +1,14 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.3.1",
+    date: "2026-12-10",
+    items: [
+      "Handoff-Import erkennt jeden Handoff an seiner Überschrift („Stand TT.MM.JJJJ“) und wertet ihn einzeln aus. Dadurch geht keiner mehr verloren.",
+      "Drei Handoffs werden gleichzeitig ausgewertet, das geht schneller.",
+    ],
+  },
+  {
     version: "0.3.0",
     date: "2026-12-10",
     items: [
