@@ -1,6 +1,14 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.5.1",
+    date: "2026-12-10",
+    items: [
+      "Handoff-Import erkennt mehr Überschriften: auch „Stand: 5. Dezember 2026“, Datum ohne Jahr oder „Stand:“ in einer eigenen Zeile.",
+      "Beim Handoff-Import kannst du dir jetzt die Liste der erkannten Handoffs anzeigen lassen, um zu sehen, ob einer fehlt.",
+    ],
+  },
+  {
     version: "0.5.0",
     date: "2026-12-10",
     items: [

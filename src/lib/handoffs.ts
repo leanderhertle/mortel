@@ -51,15 +51,34 @@ export function chunkPages(pages: string[], maxChars = 24000): string[] {
  * "Stand TT.MM.JJJJ", z. B. "Account Engagement (Pardot) – Strang AE (Stand 08.12.2026)".
  * Findet sich so etwas kaum, wird wie bisher nach Seiten gebündelt.
  */
+const MONTHS = "jan(?:uar)?|feb(?:ruar)?|mär(?:z)?|maerz|apr(?:il)?|mai|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dez(?:ember)?";
+const DATE = `(?:\\d{1,2}\\.\\s?\\d{1,2}\\.(?:\\s?\\d{2,4})?|\\d{1,2}\\.?\\s+(?:${MONTHS})\\.?\\s+\\d{2,4}|\\d{4}-\\d{2}-\\d{2})`;
+const HEAD_RE = new RegExp(`\\bStand\\s*(?:vom|am|:|-|–)?\\s*${DATE}`, "i");
+
+/** Ist die Zeile eine Handoff-Überschrift (enthält vorne "Stand <Datum>")? */
+export function isHandoffHead(l: string) {
+  const t = l.trim();
+  if (!t || t.length > 400) return false;
+  const m = HEAD_RE.exec(t);
+  return !!m && (t.length <= 160 || m.index < 40);
+}
+
 export function splitHandoffs(pages: string[]): { parts: string[]; byHeading: boolean } {
-  const lines = pages.join("\n").split("\n");
-  const isHead = (l: string) => l.length < 220 && /\bStand[:\s]+\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}/i.test(l);
+  // "Stand:" allein in einer Zeile mit der nächsten Zeile verbinden
+  const raw = pages.join("\n").split("\n");
+  const lines: string[] = [];
+  for (let k = 0; k < raw.length; k++) {
+    if (/^\s*Stand\s*(?:vom|am|:)?\s*$/i.test(raw[k]) && k + 1 < raw.length) {
+      lines.push(raw[k].trim() + " " + raw[k + 1].trim());
+      k++;
+    } else lines.push(raw[k]);
+  }
   const parts: string[] = [];
   let cur: string[] = [];
   for (const l of lines) {
-    if (isHead(l) && cur.some((x) => x.trim())) {
+    if (isHandoffHead(l) && cur.some((x) => x.trim())) {
       // Der erste Block vor der ersten Überschrift gehört zum ersten Handoff
-      if (parts.length || cur.some(isHead)) {
+      if (parts.length || cur.some(isHandoffHead)) {
         parts.push(cur.join("\n"));
         cur = [];
       }
@@ -69,6 +88,16 @@ export function splitHandoffs(pages: string[]): { parts: string[]; byHeading: bo
   if (cur.some((x) => x.trim())) parts.push(cur.join("\n"));
   if (parts.length < 3) return { parts: chunkPages(pages), byHeading: false };
   return { parts, byHeading: true };
+}
+
+/** Kurzer Titel eines erkannten Handoffs für die Liste im Import */
+export function handoffLabel(part: string) {
+  const ls = part.split("\n").map((x) => x.trim()).filter(Boolean);
+  const head = ls.find(isHandoffHead) ?? ls[0] ?? "";
+  const idx = ls.indexOf(head);
+  const prev = idx > 0 ? ls[idx - 1] : "";
+  const label = prev && prev.length < 120 && !isHandoffHead(prev) ? `${prev} · ${head}` : head;
+  return label.length > 140 ? label.slice(0, 137) + "…" : label;
 }
 
 export interface HandoffItem {

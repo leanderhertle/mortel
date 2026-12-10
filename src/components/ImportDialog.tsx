@@ -14,7 +14,7 @@ import {
   type AuditRow,
   type BackfillItem,
 } from "@/lib/importer";
-import { analyzeChunk, applyHandoffs, existingTopicNames, pdfToPages, splitHandoffs, type HandoffStrand } from "@/lib/handoffs";
+import { analyzeChunk, applyHandoffs, existingTopicNames, handoffLabel, pdfToPages, splitHandoffs, type HandoffStrand } from "@/lib/handoffs";
 import { useNav } from "@/lib/nav";
 import { topics } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
@@ -418,6 +418,18 @@ function Handoffs() {
             {pages} Seiten gelesen,{" "}
             {byHeading ? `${chunks.length} Handoffs erkannt` : `${chunks.length} ${chunks.length === 1 ? "Teil" : "Teile"} für Gemini (keine Handoff-Überschriften gefunden)`}
           </div>
+          {byHeading && (
+            <details className="mt-1 text-[0.86rem]">
+              <summary className="cursor-pointer text-mute hover:text-ink">Erkannte Handoffs anzeigen</summary>
+              <ol className="mt-2 max-h-56 list-decimal overflow-auto pl-6 text-dim">
+                {chunks.map((c, k) => (
+                  <li key={k} className="py-0.5">
+                    {handoffLabel(c)}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
           {progress ? (
             <div className="mt-2">
               <div className="h-1.5 overflow-hidden rounded-full bg-line">
