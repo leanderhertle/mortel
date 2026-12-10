@@ -18,7 +18,7 @@ export function Sidebar() {
 
   const items: { id: View; label: string; n?: number | string }[] = [
     { id: "heute", label: "Heute", n: counts?.today || "" },
-    { id: "aufgaben", label: "Aufgaben", n: counts?.open || "" },
+    { id: "aufgaben", label: "Workbench", n: counts?.open || "" },
     { id: "themen", label: "Themen", n: allTopics?.length || "" },
     { id: "wissen", label: "Wissen", n: openQ ? `${openQ} ${openQ === 1 ? "Frage" : "Fragen"}` : "" },
     { id: "werkbericht", label: "Werkbericht" },
@@ -28,7 +28,7 @@ export function Sidebar() {
   return (
     <aside className="flex h-full w-[232px] shrink-0 flex-col gap-0.5 bg-side px-3 pb-2 pt-4">
       <div data-tauri-drag-region className="flex items-center gap-2 px-2.5 pb-4 pt-1">
-        <i className="inline-block h-5 w-5 rounded-md bg-acc" />
+        <img src="/logo.png" alt="" className="h-[22px] w-[22px]" draggable={false} />
         <span className="serif text-[1.36rem] font-semibold">Mortel</span>
         <Tip text="Einstellungen" side="bottom">
           <button onClick={() => nav.openSettings("aussehen")} aria-label="Einstellungen" className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-dim hover:bg-hover hover:text-ink">

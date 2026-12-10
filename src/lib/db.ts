@@ -43,6 +43,7 @@ async function openBrowser(): Promise<Db> {
   const schema3 = (await import("../../src-tauri/migrations/003_effort.sql?raw")).default;
   const schema4 = (await import("../../src-tauri/migrations/004_knowledge.sql?raw")).default;
   const schema5 = (await import("../../src-tauri/migrations/005_plan.sql?raw")).default;
+  const schema6 = (await import("../../src-tauri/migrations/006_workbench.sql?raw")).default;
   const sqlite3 = await init();
   const d = new sqlite3.oo1.DB(":memory:", "c");
   d.exec("PRAGMA foreign_keys = ON;");
@@ -51,6 +52,7 @@ async function openBrowser(): Promise<Db> {
   d.exec(schema3);
   d.exec(schema4);
   d.exec(schema5);
+  d.exec(schema6);
   const bind = (params: unknown[]) => {
     const o: Record<string, any> = {};
     params.forEach((v, i) => {

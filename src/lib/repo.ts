@@ -26,6 +26,7 @@ export interface Topic {
   entry_count?: number;
   phase?: Phase | null;
   blocker?: string | null;
+  node_id?: number | null;
 }
 
 export type Phase = "idee" | "richtung" | "umsetzung" | "wartet";
@@ -54,6 +55,8 @@ export interface Suggestion {
   notes?: string | null;
   /** Fragen an Leander, deren Antwort künftig hilft (landen im Wissen) */
   questions?: { question: string; why?: string | null }[];
+  /** Platz im Workbench-Baum, beginnt mit einem Strang */
+  path?: string[] | null;
   error?: string;
 }
 
@@ -702,4 +705,125 @@ export async function repairBrokenTopicNames() {
   }
   if (n) changed();
   return n;
+}
+
+/* ---------------- Workbench: Baum aus Strängen und Ästen ---------------- */
+
+export interface TreeNode {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  sort: number;
+  collapsed: number;
+}
+
+/** Pfad eines Knotens als Namen, vom Strang abwärts */
+export function nodePath(id: number | null | undefined, all: TreeNode[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<number>();
+  let cur = all.find((n) => n.id === id);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    out.unshift(cur.name);
+    cur = all.find((n) => n.id === cur!.parent_id);
+  }
+  return out;
+}
+
+/** Ist `id` gleich `anc` oder liegt darunter? */
+export function isInside(id: number, anc: number, all: TreeNode[]) {
+  let cur: TreeNode | undefined = all.find((n) => n.id === id);
+  const seen = new Set<number>();
+  while (cur && !seen.has(cur.id)) {
+    if (cur.id === anc) return true;
+    seen.add(cur.id);
+    cur = all.find((n) => n.id === cur!.parent_id);
+  }
+  return false;
+}
+
+export const nodes = {
+  list: () => q<TreeNode>("SELECT * FROM nodes ORDER BY sort, id"),
+  async create(name: string, parent_id: number | null) {
+    const mx = await one<{ m: number }>("SELECT coalesce(max(sort), 0) AS m FROM nodes WHERE parent_id IS $1", [parent_id]);
+    const r = await x("INSERT INTO nodes(name, parent_id, sort, created_at) VALUES ($1,$2,$3,$4)", [name.trim(), parent_id, (mx?.m ?? 0) + 1, nowIso()]);
+    changed();
+    return r.lastInsertId!;
+  },
+  /** Findet oder legt einen Pfad unter einem Strang an. Gibt die id des letzten Knotens zurück. */
+  async ensurePath(path: string[], all?: TreeNode[]) {
+    const list = all ?? (await nodes.list());
+    const strand = list.find((n) => n.parent_id == null && n.name.toLowerCase() === path[0]?.trim().toLowerCase());
+    if (!strand) return null;
+    let cur = strand.id;
+    for (const raw of path.slice(1, 5)) {
+      const name = raw.trim();
+      if (!name) continue;
+      const ex = list.find((n) => n.parent_id === cur && n.name.toLowerCase() === name.toLowerCase());
+      if (ex) cur = ex.id;
+      else {
+        const id = await nodes.create(name, cur);
+        list.push({ id, name, parent_id: cur, sort: 999, collapsed: 0 });
+        cur = id;
+      }
+    }
+    return cur;
+  },
+  async rename(id: number, name: string) {
+    await x("UPDATE nodes SET name = $1 WHERE id = $2", [name.trim(), id]);
+    await syncAreas();
+    changed();
+  },
+  async move(id: number, parent_id: number | null) {
+    await x("UPDATE nodes SET parent_id = $1 WHERE id = $2", [parent_id, id]);
+    await syncAreas();
+    changed();
+  },
+  async setCollapsed(id: number, v: boolean) {
+    await x("UPDATE nodes SET collapsed = $1 WHERE id = $2", [v ? 1 : 0, id]);
+    changed();
+  },
+  /** Löscht einen Knoten; Unteräste und Themen rutschen eine Ebene hoch (bei einem Strang: ohne Platz). */
+  async remove(id: number) {
+    const n = await one<TreeNode>("SELECT * FROM nodes WHERE id = $1", [id]);
+    if (!n) return;
+    await x("UPDATE nodes SET parent_id = $1 WHERE parent_id = $2", [n.parent_id, id]);
+    await x("UPDATE topics SET node_id = $1 WHERE node_id = $2", [n.parent_id, id]);
+    await x("DELETE FROM nodes WHERE id = $1", [id]);
+    await syncAreas();
+    changed();
+  },
+};
+
+/** topics.area folgt dem Platz im Baum, damit Suche und KI-Prompts weiter stimmen */
+async function syncAreas() {
+  const all = await nodes.list();
+  const ts = await q<{ id: number; node_id: number | null; area: string | null }>("SELECT id, node_id, area FROM topics WHERE node_id IS NOT NULL");
+  for (const t of ts) {
+    const area = nodePath(t.node_id, all).join(PATH_SEP) || null;
+    if (area !== t.area) await x("UPDATE topics SET area = $1 WHERE id = $2", [area, t.id]);
+  }
+}
+
+export async function setTopicNode(topicId: number, nodeId: number | null) {
+  const all = await nodes.list();
+  const area = nodeId ? nodePath(nodeId, all).join(PATH_SEP) : null;
+  await x("UPDATE topics SET node_id = $1, area = coalesce($2, area) WHERE id = $3", [nodeId, area, topicId]);
+  changed();
+}
+
+export const placements = {
+  add: (topic_name: string, from_path: string | null, to_path: string) =>
+    x("INSERT INTO placements(topic_name, from_path, to_path, created_at) VALUES ($1,$2,$3,$4)", [topic_name, from_path, to_path, nowIso()]),
+  recent: (n = 40) => q<{ topic_name: string; from_path: string | null; to_path: string }>("SELECT * FROM placements ORDER BY id DESC LIMIT $1", [n]),
+  removeLast: () => x("DELETE FROM placements WHERE id = (SELECT max(id) FROM placements)"),
+};
+
+export async function workbenchData() {
+  const [ns, tops, open] = await Promise.all([
+    nodes.list(),
+    q<Topic>(`SELECT ${TOPIC_COLS} FROM topics t WHERE t.status <> 'erledigt' ORDER BY t.name`),
+    tasks.open(),
+  ]);
+  return { nodes: ns, topics: tops, open };
 }

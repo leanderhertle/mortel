@@ -5,7 +5,7 @@
  */
 import { format } from "date-fns";
 import { de } from "date-fns/locale";
-import { entries, joinPath, knowledge, people, phaseOf, search, tasks, topics, type Entry, type Knowledge, type Phase, type Suggestion } from "./repo";
+import { entries, joinPath, knowledge, nodePath, nodes, PATH_SEP, people, phaseOf, placements, search, setTopicNode, tasks, topics, type Entry, type Knowledge, type Phase, type Suggestion, type TreeNode } from "./repo";
 import { changed } from "./store";
 import { isTauri } from "./utils";
 import type { Settings } from "./settings";
@@ -37,6 +37,12 @@ const SCHEMA = {
     area: { type: "STRING", nullable: true, description: "veraltet, leer lassen" },
     category: { type: "STRING", nullable: true, description: "Hauptordner, z. B. Hardware, Software, Installation, Implementierung, Salesforce" },
     subcategory: { type: "STRING", nullable: true, description: "Unterordner im Hauptordner, z. B. PC-Installation, Drucker, Lizenzen" },
+    path: {
+      type: "ARRAY",
+      nullable: true,
+      items: { type: "STRING" },
+      description: "Nur wenn Leanders Baum mit Strängen vorhanden ist: Platz des Themas, beginnt mit genau einem seiner Stränge, z. B. [\"Software\", \"Salesforce\", \"Features\"]",
+    },
     notes: { type: "STRING", nullable: true, description: "Infos für die Notizen des Themas: Fakten aus der Notiz als kurze Stichpunkte (je Zeile mit '• '), dazu höchstens 1-2 Zeilen Deutung mit 'Vermutlich: ' oder 'Tipp: '" },
     clean: { type: "STRING", description: "die Notiz minimal aufgeräumt" },
     person: { type: "STRING", nullable: true, description: "wer hat angefragt oder ist beteiligt, nur wenn genannt" },
@@ -94,6 +100,30 @@ export async function knowledgeContext(text: string, max = 40) {
   return pick.map((k) => `F: ${k.question}${k.area ? ` (${k.area})` : ""}\nA: ${(k.answer ?? "").slice(0, 600)}`);
 }
 
+/** Leanders Baum und seine letzten Umsortierungen als Prompt-Zeilen */
+export async function treeContext() {
+  const all = await nodes.list();
+  const strands = all.filter((n) => n.parent_id == null);
+  if (!strands.length) return null;
+  const paths = all.map((n) => nodePath(n.id, all).join(" › ")).sort();
+  const moves = await placements.recent(40);
+  return {
+    all,
+    strands: strands.map((n) => n.name),
+    lines: [
+      `Leanders Stränge (nur diese als erste Ebene, keine neuen erfinden): ${strands.map((n) => n.name).join(", ")}.`,
+      `Vorhandene Äste im Baum:`,
+      ...paths.slice(0, 200),
+      ...(moves.length
+        ? [`So hat Leander selbst umsortiert (daraus lernen, ähnliche Themen genauso einordnen):`, ...moves.map((m) => `- "${m.topic_name}": ${m.from_path || "ohne Platz"} → ${m.to_path}`)]
+        : []),
+    ],
+  };
+}
+
+const TREE_RULES = `
+- Baum: Wenn Leanders Stränge angegeben sind, gib "path" an: zuerst genau einer seiner Stränge, dann vorhandene Äste darunter (gleiche Schreibweise). Neue Äste nur, wenn nichts passt; höchstens 4 Ebenen; Äste sind Systeme oder Arten von Arbeit (z. B. "Salesforce", "Features", "Wartung", "PCs"), keine Themen. Richte dich stark danach, wie Leander selbst umsortiert hat.`;
+
 export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
   const list = await topics.list({ status: "aktiv" });
   const all = await topics.list();
@@ -102,8 +132,10 @@ export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
   const today = new Date();
   const know = await knowledgeContext(e.original);
   const openQ = await knowledge.open();
+  const tree = await treeContext();
   const prompt = [
     `Heute ist ${format(today, "EEEE, yyyy-MM-dd", { locale: de })}.`,
+    ...(tree ? tree.lines : []),
     `Bisherige Bereiche aus den Einstellungen (als Hauptordner nutzbar): ${areas.join(", ") || "keine"}.`,
     `Vorhandene Ordner (Hauptordner › Unterordner):`,
     ...(folders.length ? folders.slice(0, 120) : ["(noch keine)"]),
@@ -118,13 +150,15 @@ export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
     `Notiz:`,
     e.original,
   ].join("\n");
-  const raw = await generate(s.ai_model, SYSTEM, prompt, SCHEMA);
+  const raw = await generate(s.ai_model, SYSTEM + TREE_RULES, prompt, SCHEMA);
   const j = JSON.parse(raw) as Partial<Suggestion>;
+  const path = tree && j.path?.length && tree.strands.some((n) => n.toLowerCase() === j.path![0].trim().toLowerCase()) ? j.path.map((x) => x.trim()).filter(Boolean).slice(0, 5) : null;
   const valid = j.topic_id && list.some((t) => t.id === j.topic_id) ? j.topic_id : null;
   return {
     topic_id: valid,
     new_topic: valid ? null : j.new_topic?.trim() || null,
-    area: joinPath(j.category, j.subcategory) ?? j.area ?? null,
+    area: path ? path.join(PATH_SEP) : (joinPath(j.category, j.subcategory) ?? j.area ?? null),
+    path,
     category: j.category?.trim() || null,
     subcategory: j.subcategory?.trim() || null,
     notes: j.notes?.trim() || null,
@@ -173,6 +207,15 @@ export async function applySuggestion(e: Entry, sug: Suggestion): Promise<Undo> 
         if (!createdTopic) topicBefore = { id: tp.id, area: tp.area, description: tp.description };
         await topics.update(tp.id, patch);
       }
+    }
+  }
+  // Platz im Baum: für neue Themen und Themen, die noch keinen haben
+  if (topicId) {
+    const tp = await topics.get(topicId);
+    const path = (sug.area ?? sug.path?.join(PATH_SEP))?.split("›").map((x) => x.trim()).filter(Boolean);
+    if (tp && !tp.node_id && path?.length) {
+      const nodeId = await nodes.ensurePath(path);
+      if (nodeId) await setTopicNode(topicId, nodeId);
     }
   }
   const personId = await people.upsert(sug.person);
@@ -578,4 +621,55 @@ export async function assessLage(s: Settings): Promise<Lage> {
     combos: (j.combos ?? []).map((c) => ({ ...c, topic_ids: clean(c.topic_ids) })).filter((c) => c.topic_ids.length > 1),
     parallel: (j.parallel ?? []).map((p) => ({ ...p, topic_ids: clean(p.topic_ids) })),
   };
+}
+
+/* ---------- Workbench: Themen in Leanders Baum einsortieren ---------- */
+
+const TREE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    topics: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { id: { type: "INTEGER" }, path: { type: "ARRAY", items: { type: "STRING" } } },
+        required: ["id", "path"],
+      },
+    },
+  },
+  required: ["topics"],
+};
+
+/** Gemini hängt Themen ohne Platz (oder alle) in Leanders Baum. Stränge bleiben, wie er sie angelegt hat. */
+export async function sortIntoTree(s: Settings, all = false) {
+  const tree = await treeContext();
+  if (!tree) return { placed: 0, before: [] as { id: number; node_id: number | null }[] };
+  const list = (await topics.list({ status: "aktiv" })).filter((t) => all || !t.node_id).slice(0, 160);
+  if (!list.length) return { placed: 0, before: [] };
+  const titles = await Promise.all(list.map((t) => tasks.forTopic(t.id).then((ks) => ks.filter((k) => !k.done_at).slice(0, 4).map((k) => k.title))));
+  const prompt = [
+    ...tree.lines,
+    "",
+    `Themen zum Einsortieren (id | Name | bisheriger Ordner | einige Aufgaben):`,
+    ...list.map((t, i) => `${t.id} | ${t.name} | ${t.area ?? "-"} | ${titles[i].join("; ") || "-"}`),
+  ].join("\n");
+  const system = `Du sortierst Leanders Themen (IT und Salesforce-Admin) in seinen Arbeitsbaum ein. Der Baum hat oben seine Stränge, darunter Äste, ganz unten hängen die Themen.
+- Jeder Pfad beginnt mit genau einem seiner Stränge (gleiche Schreibweise). Keine neuen Stränge.
+- Darunter 1 bis 3 Äste: zuerst das System oder der Bereich (z. B. "Salesforce", "proALPHA", "PCs", "Drucker", "Server"), dann wenn sinnvoll die Art der Arbeit (z. B. "Wartung", "Features", "Berechtigungen"). Nutze vorhandene Äste, fasse Ähnliches zusammen, keine Äste mit nur leicht anderem Namen.
+- Richte dich stark danach, wie Leander selbst umsortiert hat.
+- Für jedes Thema genau ein Eintrag. Deutsch.`;
+  const raw = await generate(s.ai_model, system, prompt, TREE_SCHEMA);
+  const j = JSON.parse(raw) as { topics: { id: number; path: string[] }[] };
+  const nodeList: TreeNode[] = await nodes.list();
+  const before: { id: number; node_id: number | null }[] = [];
+  for (const r of j.topics ?? []) {
+    const t = list.find((x) => x.id === r.id);
+    if (!t || !r.path?.length) continue;
+    const nodeId = await nodes.ensurePath(r.path, nodeList);
+    if (!nodeId || nodeId === t.node_id) continue;
+    before.push({ id: t.id, node_id: t.node_id ?? null });
+    await setTopicNode(t.id, nodeId);
+  }
+  changed();
+  return { placed: before.length, before };
 }

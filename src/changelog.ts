@@ -1,6 +1,18 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.9.0",
+    date: "2026-12-10",
+    items: [
+      "Neues Logo: das Mauer-M mit Kelle.",
+      "Aufgaben heißt jetzt Workbench und ist ein Baum auf einer unendlichen Fläche: ziehen zum Verschieben, Mausrad zum Zoomen, „Alles zeigen“.",
+      "Oben legst du deine Stränge fest. „Mit Gemini einsortieren“ hängt deine Themen darunter, neue Notizen landen automatisch im Baum.",
+      "Fahr über ein Kästchen: unten wächst eine Lasche mit Plus. Klicken klappt auf oder zu, gedrückt halten und auf ein anderes Kästchen ziehen verbindet es.",
+      "Themen und Äste ziehst du einfach auf einen anderen Ast. Mortel merkt sich, wohin du Dinge schiebst, und sortiert beim nächsten Mal so ein.",
+      "Doppelklick benennt um, das kleine Menü am Kästchen legt Unteräste an oder löscht.",
+    ],
+  },
+  {
     version: "0.8.0",
     date: "2026-12-10",
     items: [

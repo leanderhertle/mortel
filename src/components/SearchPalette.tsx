@@ -130,7 +130,7 @@ export function SearchPalette() {
     { label: "Neu notieren", icon: PenLine, run: () => nav.setCapture(true) },
     { label: "Heute", icon: Sun, run: () => nav.go("heute") },
     { label: "Logbuch", icon: BookOpen, run: () => nav.go("logbuch") },
-    { label: "Aufgaben", icon: CheckSquare, run: () => nav.go("aufgaben") },
+    { label: "Workbench", icon: CheckSquare, run: () => nav.go("aufgaben") },
     { label: "Themen", icon: Tag, run: () => nav.go("themen") },
     { label: "Wissen", icon: Lightbulb, run: () => nav.go("wissen") },
     { label: "Werkbericht", icon: Hammer, run: () => nav.go("werkbericht") },

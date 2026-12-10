@@ -129,4 +129,26 @@ export async function seedDemo(db: Db) {
       parallel: [{ text: "Testrechner Konstruktion: die CAD-Installation läuft lange, währenddessen kannst du am Report Umsatz pro Region weitermachen.", topic_ids: [7] }],
     }),
   ]);
+
+  // Workbench-Baum
+  const node = async (name: string, parent: number | null) => {
+    await db.execute("INSERT INTO nodes(name, parent_id) VALUES ($1,$2)", [name, parent]);
+    return (await db.select<{ id: number }>("SELECT max(id) AS id FROM nodes"))[0].id;
+  };
+  const sw = await node("Software", null);
+  const inst = await node("Installation", null);
+  const wa = await node("Wartung", null);
+  await node("Update", null);
+  const sf = await node("Salesforce", sw);
+  const sff = await node("Features", sf);
+  const sfw = await node("Wartung", sf);
+  const pa = await node("proALPHA", sw);
+  const pcs = await node("PCs", inst);
+  await node("Server", wa);
+  const place = (topicName: string, nodeId: number) => db.execute("UPDATE topics SET node_id = $1 WHERE name = $2", [nodeId, topicName]);
+  await place("Opportunity-Produkte", sff);
+  await place("Report Umsatz pro Region", sff);
+  await place("Testsystem aufsetzen", sfw);
+  await place("Schnittstelle SF → proALPHA", pa);
+  await place("Testrechner Konstruktion einrichten", pcs);
 }
