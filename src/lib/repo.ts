@@ -409,3 +409,47 @@ export async function exportAll() {
 export async function vacuumInto(path: string) {
   await x(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
 }
+
+/* ---------------- Stadt ---------------- */
+
+export interface CityTopic {
+  id: number;
+  name: string;
+  area: string | null;
+  status: Status;
+  created_at: string;
+  is_win: number;
+  done_count: number;
+  hours: number;
+  open_count: number;
+  overdue: number;
+  task_win: number | null;
+  titles: string | null;
+}
+
+export async function cityData(perStone: number) {
+  const today = dayKey();
+  const [ts, extra] = await Promise.all([
+    q<CityTopic>(
+      `SELECT t.id, t.name, t.area, t.status, t.created_at, t.is_win,
+         (SELECT count(*) FROM tasks k WHERE k.topic_id = t.id AND k.done_at IS NOT NULL) AS done_count,
+         (SELECT coalesce(sum(coalesce(k.effort_hours, $1)), 0) FROM tasks k WHERE k.topic_id = t.id AND k.done_at IS NOT NULL) AS hours,
+         (SELECT count(*) FROM tasks k WHERE k.topic_id = t.id AND k.done_at IS NULL) AS open_count,
+         (SELECT count(*) FROM tasks k WHERE k.topic_id = t.id AND k.done_at IS NULL AND k.due IS NOT NULL AND k.due < $2) AS overdue,
+         (SELECT max(k.is_win) FROM tasks k WHERE k.topic_id = t.id AND k.done_at IS NOT NULL) AS task_win,
+         (SELECT group_concat(title, ' | ') FROM (SELECT title FROM tasks k WHERE k.topic_id = t.id ORDER BY k.id DESC LIMIT 25)) AS titles
+       FROM topics t ORDER BY t.created_at`,
+      [perStone, today],
+    ),
+    one<{ helped: number; recent: number; loose_done: number; loose_overdue: number; today_done: number }>(
+      `SELECT
+         (SELECT count(*) FROM entries WHERE person_id IS NOT NULL) AS helped,
+         (SELECT count(*) FROM tasks WHERE done_at IS NOT NULL AND julianday('now') - julianday(done_at) <= 7) AS recent,
+         (SELECT count(*) FROM tasks WHERE done_at IS NOT NULL AND topic_id IS NULL) AS loose_done,
+         (SELECT count(*) FROM tasks WHERE done_at IS NULL AND topic_id IS NULL AND due IS NOT NULL AND due < $1) AS loose_overdue,
+         (SELECT count(*) FROM tasks WHERE done_at IS NOT NULL AND date(done_at, 'localtime') = $1) AS today_done`,
+      [today],
+    ),
+  ]);
+  return { topics: ts.map((t) => ({ ...t, hours: Number(t.hours) })), extra: extra ?? { helped: 0, recent: 0, loose_done: 0, loose_overdue: 0, today_done: 0 } };
+}

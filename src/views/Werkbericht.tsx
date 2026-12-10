@@ -2,12 +2,13 @@ import NumberFlow from "@number-flow/react";
 import { differenceInCalendarWeeks, format, startOfMonth, startOfWeek } from "date-fns";
 import { useState } from "react";
 import { History } from "lucide-react";
-import { buildCity, City, type Building } from "@/components/City";
+import { buildCity, City } from "@/components/City";
+import { LiveCity, TIERS, tierOf } from "@/components/LiveCity";
 import { Underline } from "@/components/Doodles";
 import { Button } from "@/components/ui";
 import { dayKey, de, fmtWhen, parse } from "@/lib/dates";
 import { useNav } from "@/lib/nav";
-import { stones, werkStats, type Stone } from "@/lib/repo";
+import { cityData, stones, werkStats, type Stone } from "@/lib/repo";
 import { useSettings, type Settings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -68,8 +69,9 @@ export function Werkbericht() {
   const { s } = useSettings();
   const nav = useNav();
   const [period, setPeriod] = useState<Period>("start");
-  const [hover, setHover] = useState<{ b: Building; s?: Stone | null } | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
+  const [focus, setFocus] = useState<number | null>(null);
+  const per = Number(s.werk_hours_per_stone) || 2.5;
+  const { data: cd } = useQuery(() => cityData(per), [per]);
   const from = fromOf(period, s);
   const { data: list = [] } = useQuery(() => stones(from), [from]);
   const { data: st } = useQuery(() => werkStats(from), [from]);
@@ -77,12 +79,11 @@ export function Werkbericht() {
   const nTasks = list.filter((x) => x.kind === "task").length;
   const nTopics = list.filter((x) => x.kind === "topic").length;
   const wins = list.filter((x) => x.is_win);
-  const city = buildCity(list, Number(s.werk_hours_per_stone) || 2.5);
-  const tallest = [...city].sort((a, b) => b.hours - a.hours).slice(0, 6);
+  const tallest = [...(cd?.topics ?? [])].sort((a, b) => b.hours - a.hours).slice(0, 6);
   const label = period === "woche" ? "diese Woche" : period === "monat" ? `im ${format(new Date(), "MMMM", { locale: de })}` : `seit ${format(parse(from), "d. MMMM", { locale: de })}`;
 
   return (
-    <div className="relative mx-auto max-w-[820px] px-8 pb-16 pt-9">
+    <div className="relative mx-auto max-w-[900px] px-8 pb-16 pt-9">
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
           <h1 className="serif text-[2.15rem] font-medium leading-[1.15]">
@@ -111,54 +112,34 @@ export function Werkbericht() {
           <NumberFlow value={list.length} locales="de-DE" /> Sachen erledigt.
         </div>
         <div className="mb-3 text-mute">
-          Deine Stadt hat {city.length} {city.length === 1 ? "Gebäude" : "Gebäude"}. Jedes Thema ist ein Haus, jedes Fenster eine erledigte Sache.
+          Deine Stadt seit Start. Jedes Thema ist ein Grundstück, je mehr Aufwand, desto größer das Haus. Jedes helle Fenster ist eine erledigte Sache.
         </div>
-        <City
-          buildings={city}
-          focus={focus ?? hover?.b.key ?? null}
-          onHover={(b, st) => setHover(b ? { b, s: st } : null)}
-          onPick={(b) => b.topicId && nav.go("themen", { kind: "topic", id: b.topicId })}
-        />
-        <div className="mt-1 flex justify-between text-[0.8rem] text-dim">
-          <span>{format(parse(from), "d. MMM", { locale: de })}</span>
-          <span>heute</span>
-        </div>
-        <div className="mt-2 h-6 truncate text-[0.92rem]">
-          {hover ? (
-            hover.s ? (
-              <span>
-                <span className="text-ink">{hover.s.label}</span>
-                <span className="text-dim">
-                  {" "}
-                  · {hover.b.name} · {fmtWhen(hover.s.at, false)}
-                  {hover.s.is_win ? " · großer Erfolg" : ""}
-                </span>
-              </span>
-            ) : (
-              <span>
-                <span className="text-ink">{hover.b.name}</span>
-                <span className="text-dim">
-                  {" "}
-                  · {hover.b.stones.length} erledigt · ~{Math.round(hover.b.hours)} Std.{hover.b.topicId ? " · klicken zum Öffnen" : ""}
-                </span>
-              </span>
-            )
-          ) : (
-            <span className="text-dim">Fahr über ein Haus oder ein Fenster, um zu sehen, was es war.</span>
-          )}
+        {cd && (
+          <LiveCity
+            data={cd}
+            perStone={per}
+            focusId={focus}
+            onPick={(id) => nav.go("themen", { kind: "topic", id })}
+          />
+        )}
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8rem] text-dim">
+          <span>Baustelle mit Kran: da ist noch was offen</span>
+          <span>Rauch und Feuerwehr: etwas ist überfällig</span>
+          <span>Fahne: großer Erfolg</span>
+          <span>Ziehen zum Verschieben, Mausrad zum Zoomen</span>
         </div>
         {tallest.length > 1 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
             <span className="mr-1 py-0.5 text-[0.84rem] text-dim">Größte Gebäude:</span>
             {tallest.map((b) => (
               <button
-                key={b.key}
-                onMouseEnter={() => setFocus(b.key)}
+                key={b.id}
+                onMouseEnter={() => setFocus(b.id)}
                 onMouseLeave={() => setFocus(null)}
-                onClick={() => b.topicId && nav.go("themen", { kind: "topic", id: b.topicId })}
+                onClick={() => nav.go("themen", { kind: "topic", id: b.id })}
                 className="rounded-full bg-hover px-2.5 py-0.5 text-[0.84rem] text-mute hover:text-ink"
               >
-                {b.name} <span className="text-dim">{Math.round(b.hours)} Std.</span>
+                {b.name} <span className="text-dim">{TIERS[tierOf(b.hours, b.open_count)]} · {Math.round(b.hours)} Std.</span>
               </button>
             ))}
           </div>
