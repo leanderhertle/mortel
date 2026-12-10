@@ -1,0 +1,46 @@
+# Baut den Windows-Installer und veröffentlicht ihn als GitHub-Release.
+# Auslöser: ein Tag wie v0.2.0 (oder manuell unter "Actions").
+# Der Updater in der App liest .../releases/latest/download/latest.json
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Mortel __VERSION__
+          releaseBody: |
+            Neue Mortel-Version. Wenn Mortel schon installiert ist, kommt das Update automatisch über die App.
+            Zum ersten Installieren die Datei `Mortel_..._x64-setup.exe` herunterladen und starten.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true

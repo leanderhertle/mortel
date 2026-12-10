@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/source-serif-4";
+@import "@fontsource/caveat/500.css";
+@import "@fontsource/caveat/700.css";
+
+@theme {
+  --color-bg: #262624;
+  --color-side: #1f1e1d;
+  --color-card: #30302e;
+  --color-pop: #363532;
+  --color-line: #3a3936;
+  --color-hover: #2c2b29;
+  --color-press: #3d3b37;
+  --color-ink: #f0eee6;
+  --color-mute: #a19e94;
+  --color-dim: #76736b;
+  --color-acc: var(--acc);
+  --color-acc-soft: color-mix(in srgb, var(--acc) 18%, #262624);
+  --color-warn: #d8a657;
+  --color-ok: #8fae7a;
+  --color-bad: #d36b6b;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+  --font-hand: "Caveat", "Segoe Print", cursive;
+}
+
+:root {
+  --acc: #d97757;
+  color-scheme: dark;
+  font-size: 14px;
+}
+:root[data-size="klein"] { font-size: 13px; }
+:root[data-size="gross"] { font-size: 15.5px; }
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+input, textarea, [contenteditable], .selectable { user-select: text; }
+*:focus-visible { outline: 2px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset: 2px; border-radius: 6px; }
+::selection { background: color-mix(in srgb, var(--acc) 45%, transparent); }
+
+/* schmale, ruhige Scrollbars */
+* { scrollbar-width: thin; scrollbar-color: #45443f transparent; }
+
+/* Verspielte Details abschaltbar */
+:root[data-playful="aus"] .playful { display: none !important; }
+:root[data-playful="aus"] .font-hand { font-family: var(--font-serif); font-size: 0.8em; }
+
+.serif { font-family: var(--font-serif); }
+
+@keyframes stone-in { from { transform: translateY(-14px); opacity: 0; } }
+@keyframes pop-in { from { transform: scale(.97); opacity: 0; } }
+@keyframes spark { 0% { transform: translate(0,0) scale(1); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
+@keyframes draw { from { stroke-dashoffset: var(--len, 300); } to { stroke-dashoffset: 0; } }
+.animate-pop { animation: pop-in .18s ease-out; }
+.draw { stroke-dasharray: var(--len, 300); animation: draw .9s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Schnellerfassungs-Fenster: durchsichtig, nur die Karte ist sichtbar */
+html.capture, html.capture body { background: transparent !important; }

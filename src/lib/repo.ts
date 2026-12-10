@@ -1,0 +1,397 @@
+/** Alle Lese- und Schreibzugriffe auf die Daten an einer Stelle. */
+import { db } from "./db";
+import { dayKey, nowIso, plusDays } from "./dates";
+import { changed } from "./store";
+
+export type Status = "offen" | "in_arbeit" | "wartet" | "erledigt";
+export const STATUS: { id: Status; label: string; color: string }[] = [
+  { id: "offen", label: "Offen", color: "var(--color-dim)" },
+  { id: "in_arbeit", label: "In Arbeit", color: "var(--acc)" },
+  { id: "wartet", label: "Wartet", color: "var(--color-warn)" },
+  { id: "erledigt", label: "Erledigt", color: "var(--color-ok)" },
+];
+export const statusOf = (s: Status) => STATUS.find((x) => x.id === s) ?? STATUS[0];
+
+export interface Topic {
+  id: number;
+  name: string;
+  area: string | null;
+  status: Status;
+  description: string | null;
+  is_win: number;
+  created_at: string;
+  last_activity: string;
+  done_at: string | null;
+  open_tasks?: number;
+  entry_count?: number;
+}
+
+export type AiState = "neu" | "vorschlag" | "uebernommen" | "verworfen" | "aus" | "fehler";
+export interface Suggestion {
+  topic_id: number | null;
+  new_topic: string | null;
+  area: string | null;
+  clean: string;
+  person: string | null;
+  tasks: { title: string; due: string | null; due_time: string | null }[];
+  error?: string;
+}
+export interface Entry {
+  id: number;
+  original: string;
+  clean: string | null;
+  topic_id: number | null;
+  person_id: number | null;
+  source: string;
+  ai_state: AiState;
+  ai_suggestion: string | null;
+  created_at: string;
+  topic_name?: string | null;
+  topic_status?: Status | null;
+  person_name?: string | null;
+}
+
+export interface Task {
+  id: number;
+  title: string;
+  notes: string | null;
+  due: string | null;
+  due_time: string | null;
+  done_at: string | null;
+  topic_id: number | null;
+  entry_id: number | null;
+  person_id: number | null;
+  is_win: number;
+  created_at: string;
+  topic_name?: string | null;
+  person_name?: string | null;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  phone: string | null;
+  department: string | null;
+}
+
+const q = async <T>(sql: string, p: unknown[] = []) => (await db()).select<T>(sql, p);
+const x = async (sql: string, p: unknown[] = []) => (await db()).execute(sql, p);
+const one = async <T>(sql: string, p: unknown[] = []) => (await q<T>(sql, p))[0] ?? null;
+
+/* ---------------- Einstellungen ---------------- */
+
+export async function loadSettings(): Promise<Record<string, string>> {
+  const rows = await q<{ key: string; value: string }>("SELECT key, value FROM settings");
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+export async function saveSetting(key: string, value: string) {
+  await x(
+    "INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [key, value],
+  );
+}
+
+/* ---------------- Themen ---------------- */
+
+const TOPIC_COLS = `t.*,
+  (SELECT count(*) FROM tasks k WHERE k.topic_id = t.id AND k.done_at IS NULL) AS open_tasks,
+  (SELECT count(*) FROM entries e WHERE e.topic_id = t.id) AS entry_count`;
+
+export const topics = {
+  list: (filter: { status?: Status | "aktiv"; area?: string } = {}) => {
+    const where: string[] = [];
+    const p: unknown[] = [];
+    if (filter.status === "aktiv") where.push("t.status <> 'erledigt'");
+    else if (filter.status) {
+      p.push(filter.status);
+      where.push(`t.status = $${p.length}`);
+    }
+    if (filter.area) {
+      p.push(filter.area);
+      where.push(`t.area = $${p.length}`);
+    }
+    return q<Topic>(
+      `SELECT ${TOPIC_COLS} FROM topics t ${where.length ? "WHERE " + where.join(" AND ") : ""}
+       ORDER BY (t.status = 'erledigt'), t.last_activity DESC`,
+      p,
+    );
+  },
+  get: (id: number) => one<Topic>(`SELECT ${TOPIC_COLS} FROM topics t WHERE t.id = $1`, [id]),
+  recent: (limit = 6) =>
+    q<Topic>(
+      `SELECT ${TOPIC_COLS} FROM topics t WHERE t.status <> 'erledigt' ORDER BY t.last_activity DESC LIMIT $1`,
+      [limit],
+    ),
+  /** Angefangen und seit X Tagen nicht angefasst */
+  stale: (days: number) =>
+    q<Topic>(
+      `SELECT ${TOPIC_COLS} FROM topics t
+       WHERE t.status IN ('in_arbeit','offen') AND julianday('now') - julianday(t.last_activity) >= $1
+       ORDER BY t.last_activity ASC LIMIT 6`,
+      [days],
+    ),
+  areas: async () =>
+    (await q<{ area: string }>("SELECT DISTINCT area FROM topics WHERE area IS NOT NULL AND area <> '' ORDER BY area")).map(
+      (r) => r.area,
+    ),
+  findByName: (name: string) => one<Topic>("SELECT * FROM topics WHERE lower(name) = lower($1)", [name.trim()]),
+  async create(t: { name: string; area?: string | null; status?: Status; description?: string | null }) {
+    const r = await x("INSERT INTO topics(name, area, status, description, created_at, last_activity) VALUES ($1,$2,$3,$4,$5,$6)", [
+      t.name.trim(),
+      t.area || null,
+      t.status ?? "in_arbeit",
+      t.description ?? null,
+      nowIso(),
+      nowIso(),
+    ]);
+    changed();
+    return r.lastInsertId!;
+  },
+  async update(id: number, patch: Partial<Pick<Topic, "name" | "area" | "status" | "description" | "is_win">>) {
+    const sets: string[] = [];
+    const p: unknown[] = [];
+    for (const [k, v] of Object.entries(patch)) {
+      p.push(v);
+      sets.push(`${k} = $${p.length}`);
+    }
+    if (patch.status) {
+      p.push(patch.status === "erledigt" ? nowIso() : null);
+      sets.push(`done_at = $${p.length}`);
+    }
+    p.push(nowIso());
+    sets.push(`last_activity = $${p.length}`);
+    p.push(id);
+    await x(`UPDATE topics SET ${sets.join(", ")} WHERE id = $${p.length}`, p);
+    changed();
+  },
+  async remove(id: number) {
+    await x("DELETE FROM topics WHERE id = $1", [id]);
+    changed();
+  },
+};
+
+/* ---------------- Einträge (Logbuch) ---------------- */
+
+const ENTRY_SELECT = `SELECT e.*, t.name AS topic_name, t.status AS topic_status, p.name AS person_name
+  FROM entries e LEFT JOIN topics t ON t.id = e.topic_id LEFT JOIN people p ON p.id = e.person_id`;
+
+export const entries = {
+  async create(e: { original: string; topic_id?: number | null; source?: string; clean?: string | null; ai_state?: AiState }) {
+    const r = await x("INSERT INTO entries(original, clean, topic_id, source, ai_state, created_at) VALUES ($1,$2,$3,$4,$5,$6)", [
+      e.original,
+      e.clean ?? null,
+      e.topic_id ?? null,
+      e.source ?? "erfassen",
+      e.ai_state ?? "neu",
+      nowIso(),
+    ]);
+    changed();
+    return r.lastInsertId!;
+  },
+  get: (id: number) => one<Entry>(`${ENTRY_SELECT} WHERE e.id = $1`, [id]),
+  list: (opt: { day?: string; topicId?: number; unsorted?: boolean; limit?: number } = {}) => {
+    const where: string[] = [];
+    const p: unknown[] = [];
+    if (opt.day) {
+      p.push(opt.day);
+      where.push(`date(e.created_at, 'localtime') = $${p.length}`);
+    }
+    if (opt.topicId) {
+      p.push(opt.topicId);
+      where.push(`e.topic_id = $${p.length}`);
+    }
+    if (opt.unsorted) where.push("e.topic_id IS NULL");
+    p.push(opt.limit ?? 300);
+    return q<Entry>(
+      `${ENTRY_SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.created_at DESC LIMIT $${p.length}`,
+      p,
+    );
+  },
+  suggestions: () => q<Entry>(`${ENTRY_SELECT} WHERE e.ai_state = 'vorschlag' ORDER BY e.created_at DESC`),
+  waitingForAi: () => q<Entry>(`${ENTRY_SELECT} WHERE e.ai_state = 'neu' ORDER BY e.created_at ASC LIMIT 20`),
+  async update(id: number, patch: Partial<Pick<Entry, "clean" | "topic_id" | "person_id" | "ai_state" | "ai_suggestion">>, silent = false) {
+    const sets: string[] = [];
+    const p: unknown[] = [];
+    for (const [k, v] of Object.entries(patch)) {
+      p.push(v);
+      sets.push(`${k} = $${p.length}`);
+    }
+    p.push(id);
+    await x(`UPDATE entries SET ${sets.join(", ")} WHERE id = $${p.length}`, p);
+    if (!silent) changed();
+  },
+  async remove(id: number) {
+    await x("DELETE FROM entries WHERE id = $1", [id]);
+    changed();
+  },
+};
+
+/* ---------------- Aufgaben ---------------- */
+
+const TASK_SELECT = `SELECT k.*, t.name AS topic_name, p.name AS person_name
+  FROM tasks k LEFT JOIN topics t ON t.id = k.topic_id LEFT JOIN people p ON p.id = k.person_id`;
+
+export const tasks = {
+  get: (id: number) => one<Task>(`${TASK_SELECT} WHERE k.id = $1`, [id]),
+  open: () =>
+    q<Task>(`${TASK_SELECT} WHERE k.done_at IS NULL ORDER BY k.due IS NULL, k.due, k.due_time IS NULL, k.due_time, k.created_at`),
+  done: (limit = 50) => q<Task>(`${TASK_SELECT} WHERE k.done_at IS NOT NULL ORDER BY k.done_at DESC LIMIT $1`, [limit]),
+  /** Überfällig, heute und in den nächsten Tagen fällig */
+  dueSoon: (days = 3) =>
+    q<Task>(`${TASK_SELECT} WHERE k.done_at IS NULL AND k.due IS NOT NULL AND k.due <= $1 ORDER BY k.due, k.due_time IS NULL, k.due_time`, [
+      plusDays(days),
+    ]),
+  forTopic: (topicId: number) =>
+    q<Task>(`${TASK_SELECT} WHERE k.topic_id = $1 ORDER BY k.done_at IS NOT NULL, k.due IS NULL, k.due, k.created_at`, [topicId]),
+  async create(t: { title: string; due?: string | null; due_time?: string | null; topic_id?: number | null; entry_id?: number | null; person_id?: number | null; notes?: string | null }) {
+    const r = await x(
+      "INSERT INTO tasks(title, due, due_time, topic_id, entry_id, person_id, notes, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+      [t.title.trim(), t.due || null, t.due_time || null, t.topic_id ?? null, t.entry_id ?? null, t.person_id ?? null, t.notes ?? null, nowIso()],
+    );
+    changed();
+    return r.lastInsertId!;
+  },
+  async update(id: number, patch: Partial<Pick<Task, "title" | "notes" | "due" | "due_time" | "topic_id" | "person_id" | "is_win" | "done_at">>) {
+    const sets: string[] = [];
+    const p: unknown[] = [];
+    for (const [k, v] of Object.entries(patch)) {
+      p.push(v);
+      sets.push(`${k} = $${p.length}`);
+    }
+    p.push(id);
+    await x(`UPDATE tasks SET ${sets.join(", ")} WHERE id = $${p.length}`, p);
+    changed();
+  },
+  setDone: (id: number, done: boolean) => tasks.update(id, { done_at: done ? nowIso() : null }),
+  async remove(id: number) {
+    await x("DELETE FROM tasks WHERE id = $1", [id]);
+    changed();
+  },
+  counts: () =>
+    one<{ open: number; today: number }>(
+      `SELECT count(*) AS open, coalesce(sum(CASE WHEN due IS NOT NULL AND due <= $1 THEN 1 ELSE 0 END), 0) AS today
+       FROM tasks WHERE done_at IS NULL`,
+      [dayKey()],
+    ),
+};
+
+/* ---------------- Personen ---------------- */
+
+export const people = {
+  list: () => q<Person>("SELECT * FROM people ORDER BY name"),
+  async upsert(name: string | null | undefined) {
+    const n = name?.trim();
+    if (!n) return null;
+    const ex = await one<Person>("SELECT * FROM people WHERE name = $1 COLLATE NOCASE", [n]);
+    if (ex) return ex.id;
+    const r = await x("INSERT INTO people(name) VALUES ($1)", [n]);
+    return r.lastInsertId!;
+  },
+};
+
+/* ---------------- Suche ---------------- */
+
+export interface Hit {
+  kind: "entry" | "topic" | "task";
+  ref_id: number;
+  title: string;
+  snip: string;
+}
+
+export async function search(term: string): Promise<Hit[]> {
+  const words = term
+    .replace(/["'*()^:{}\[\]-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 8);
+  if (!words.length) return [];
+  const match = words.map((w) => `"${w}"*`).join(" ");
+  const rows = await q<Hit>(
+    `SELECT kind, ref_id, title, snippet(search, 3, '«', '»', '…', 14) AS snip
+     FROM search WHERE search MATCH $1 ORDER BY rank LIMIT 40`,
+    [match],
+  );
+  // Titel für Einträge aus dem Text bilden
+  return rows.map((r) => ({ ...r, ref_id: Number(r.ref_id) }));
+}
+
+/* ---------------- Aktivität & Werkbericht ---------------- */
+
+export async function activityByDay(from: string, to: string) {
+  const rows = await q<{ day: string; n: number }>(
+    `SELECT day, sum(n) AS n FROM (
+       SELECT date(created_at, 'localtime') AS day, count(*) AS n FROM entries GROUP BY 1
+       UNION ALL
+       SELECT date(done_at, 'localtime') AS day, count(*) * 2 AS n FROM tasks WHERE done_at IS NOT NULL GROUP BY 1
+       UNION ALL
+       SELECT date(done_at, 'localtime') AS day, count(*) * 3 AS n FROM topics WHERE done_at IS NOT NULL GROUP BY 1
+     ) WHERE day BETWEEN $1 AND $2 GROUP BY day`,
+    [from, to],
+  );
+  return Object.fromEntries(rows.map((r) => [r.day, Number(r.n)]));
+}
+
+export interface Stone {
+  kind: "task" | "topic" | "help";
+  id: number;
+  label: string;
+  at: string;
+  is_win: number;
+}
+
+/** Jede erledigte Sache ist ein Stein: erledigte Aufgaben, abgeschlossene Themen, geholfene Leute. */
+export async function stones(fromDay: string): Promise<Stone[]> {
+  return q<Stone>(
+    `SELECT * FROM (
+       SELECT 'task' AS kind, id, title AS label, done_at AS at, is_win FROM tasks
+         WHERE done_at IS NOT NULL AND date(done_at, 'localtime') >= $1
+       UNION ALL
+       SELECT 'topic', id, name, done_at, is_win FROM topics
+         WHERE done_at IS NOT NULL AND date(done_at, 'localtime') >= $1
+       UNION ALL
+       SELECT 'help', e.id, 'Frage von ' || p.name || ' geklärt', e.created_at, 0 FROM entries e JOIN people p ON p.id = e.person_id
+         WHERE date(e.created_at, 'localtime') >= $1
+     ) ORDER BY at ASC`,
+    [fromDay],
+  );
+}
+
+export async function werkStats(fromDay: string) {
+  return one<{ topics_moved: number; people: number; entries: number }>(
+    `SELECT
+       (SELECT count(DISTINCT topic_id) FROM entries WHERE topic_id IS NOT NULL AND date(created_at,'localtime') >= $1) AS topics_moved,
+       (SELECT count(DISTINCT person_id) FROM entries WHERE person_id IS NOT NULL AND date(created_at,'localtime') >= $1) AS people,
+       (SELECT count(*) FROM entries WHERE date(created_at,'localtime') >= $1) AS entries`,
+    [fromDay],
+  );
+}
+
+/* ---------------- Tagesabschluss ---------------- */
+
+export const closings = {
+  get: (day: string) => one<{ day: string; summary: string }>("SELECT * FROM day_closings WHERE day = $1", [day]),
+  async save(day: string, summary: string) {
+    await x(
+      "INSERT INTO day_closings(day, summary, created_at) VALUES ($1,$2,$3) ON CONFLICT(day) DO UPDATE SET summary = excluded.summary",
+      [day, summary, nowIso()],
+    );
+    changed();
+  },
+};
+
+/* ---------------- Export ---------------- */
+
+export async function exportAll() {
+  const [t, e, k, p, c] = await Promise.all([
+    q("SELECT * FROM topics"),
+    q("SELECT * FROM entries"),
+    q("SELECT * FROM tasks"),
+    q("SELECT * FROM people"),
+    q("SELECT * FROM day_closings"),
+  ]);
+  return { app: "Mortel", exported_at: nowIso(), topics: t, entries: e, tasks: k, people: p, day_closings: c };
+}
+
+export async function vacuumInto(path: string) {
+  await x(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
+}
