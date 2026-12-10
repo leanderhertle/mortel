@@ -6,6 +6,7 @@ import { DayClosing } from "./components/DayClosing";
 import { ImportDialog } from "./components/ImportDialog";
 import { SearchPalette } from "./components/SearchPalette";
 import { Sidebar } from "./components/Sidebar";
+import { WindowBar } from "./components/WindowBar";
 import { TipProvider } from "./components/ui";
 import { DetailPane } from "./details/Details";
 import { processQueue, retryFailed } from "./lib/aiQueue";
@@ -137,6 +138,7 @@ function Shell() {
 
   return (
     <div className="flex h-full">
+      <WindowBar />
       <Sidebar />
       <main className="h-full min-w-0 flex-1 overflow-y-auto" key={nav.view}>
         <View />

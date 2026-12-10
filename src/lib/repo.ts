@@ -24,7 +24,20 @@ export interface Topic {
   done_at: string | null;
   open_tasks?: number;
   entry_count?: number;
+  phase?: Phase | null;
+  blocker?: string | null;
 }
+
+export type Phase = "idee" | "richtung" | "umsetzung" | "wartet";
+export const PHASES: { id: Phase; label: string; hint: string }[] = [
+  { id: "idee", label: "Idee", hint: "erst mal gedacht, noch nichts entschieden" },
+  { id: "richtung", label: "Richtung fehlt", hint: "da braucht es eine Entscheidung oder Klärung" },
+  { id: "umsetzung", label: "In Umsetzung", hint: "klar, was zu tun ist" },
+  { id: "wartet", label: "Wartet", hint: "hängt an jemand anderem oder an etwas" },
+];
+/** Phase eines Themas; ohne Einschätzung grob aus dem Status abgeleitet */
+export const phaseOf = (t: Pick<Topic, "phase" | "status">): Phase =>
+  t.phase ?? (t.status === "wartet" ? "wartet" : t.status === "in_arbeit" ? "umsetzung" : "idee");
 
 export type AiState = "neu" | "vorschlag" | "uebernommen" | "verworfen" | "aus" | "fehler";
 export interface Suggestion {
@@ -183,6 +196,72 @@ export const topics = {
   },
   async remove(id: number) {
     await x("DELETE FROM topics WHERE id = $1", [id]);
+    changed();
+  },
+  /** Phase setzen, ohne das Thema als "gerade bearbeitet" zu markieren */
+  async setPhase(id: number, phase: Phase | null, blocker?: string | null) {
+    if (blocker === undefined) await x("UPDATE topics SET phase = $1 WHERE id = $2", [phase, id]);
+    else await x("UPDATE topics SET phase = $1, blocker = $2 WHERE id = $3", [phase, blocker || null, id]);
+    changed();
+  },
+};
+
+/* ---------------- Tagesplan ---------------- */
+
+export interface PlanBlock {
+  id: number;
+  day: string;
+  task_id: number | null;
+  title: string | null;
+  start: string;
+  minutes: number;
+  lane: number;
+  note: string | null;
+  task_title?: string | null;
+  done_at?: string | null;
+  topic_name?: string | null;
+  due?: string | null;
+}
+
+export const plan = {
+  forDay: (day: string) =>
+    q<PlanBlock>(
+      `SELECT b.*, k.title AS task_title, k.done_at, k.due, t.name AS topic_name FROM day_plan b
+       LEFT JOIN tasks k ON k.id = b.task_id LEFT JOIN topics t ON t.id = k.topic_id
+       WHERE b.day = $1 ORDER BY b.start, b.lane`,
+      [day],
+    ),
+  async add(b: { day: string; task_id?: number | null; title?: string | null; start: string; minutes: number; lane?: number; note?: string | null }) {
+    const r = await x("INSERT INTO day_plan(day, task_id, title, start, minutes, lane, note, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [
+      b.day,
+      b.task_id ?? null,
+      b.title ?? null,
+      b.start,
+      Math.max(15, Math.round(b.minutes)),
+      b.lane ?? 0,
+      b.note ?? null,
+      nowIso(),
+    ]);
+    changed();
+    return r.lastInsertId!;
+  },
+  async update(id: number, patch: Partial<Pick<PlanBlock, "start" | "minutes" | "lane" | "title" | "note">>) {
+    const sets: string[] = [];
+    const p: unknown[] = [];
+    for (const [k, v] of Object.entries(patch)) {
+      p.push(v);
+      sets.push(`${k} = $${p.length}`);
+    }
+    p.push(id);
+    await x(`UPDATE day_plan SET ${sets.join(", ")} WHERE id = $${p.length}`, p);
+    changed();
+  },
+  async remove(id: number) {
+    await x("DELETE FROM day_plan WHERE id = $1", [id]);
+    changed();
+  },
+  async clear(day: string) {
+    await x("DELETE FROM day_plan WHERE day = $1", [day]);
     changed();
   },
 };

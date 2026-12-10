@@ -7,7 +7,7 @@ import { DueLabel, FailedNote, SuggestionCard, TaskRow, toggleTask } from "@/com
 import { Button, Checkbox, Input, Menu, Select, Textarea, Tip } from "@/components/ui";
 import { fmtWhen } from "@/lib/dates";
 import { useNav, type Selection } from "@/lib/nav";
-import { entries, people, STATUS, tasks, topics, type Status } from "@/lib/repo";
+import { entries, people, PHASES, phaseOf, STATUS, tasks, topics, type Phase, type Status } from "@/lib/repo";
 import { areasOf, useSettings } from "@/lib/settings";
 import { useLocal, useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -123,7 +123,7 @@ function TopicDetail({ id }: { id: number }) {
   }
 
   return (
-    <div className="relative px-7 pb-12 pt-8">
+    <div className="relative px-7 pb-12 pt-11">
       <Fireworks fire={fire} />
       <div className="flex items-start gap-2">
         <EditableTitle value={t.name} onSave={(v) => topics.update(id, { name: v })} className="text-[1.7rem]" />
@@ -160,6 +160,12 @@ function TopicDetail({ id }: { id: number }) {
             if (v === "erledigt") toast("Thema abgeschlossen. Dein Haus in der Stadt ist fertig.");
           }}
           options={STATUS.map((x) => ({ value: x.id, label: x.label }))}
+          className="h-7 rounded-full border-0 px-3 text-[0.86rem]"
+        />
+        <Select<Phase>
+          value={phaseOf(t)}
+          onChange={(v) => topics.setPhase(id, v, v === "wartet" ? undefined : null)}
+          options={PHASES.map((x) => ({ value: x.id, label: x.label }))}
           className="h-7 rounded-full border-0 px-3 text-[0.86rem]"
         />
         <Select
@@ -221,7 +227,7 @@ function TaskDetail({ id }: { id: number }) {
   useEffect(() => setPerson(t?.person_name ?? ""), [t?.person_name]);
   if (!t) return null;
   return (
-    <div className="px-7 pb-12 pt-8">
+    <div className="px-7 pb-12 pt-11">
       <div className="flex items-start gap-3">
         <span className="mt-3">
           <Checkbox checked={!!t.done_at} onChange={(v) => toggleTask(t, v)} label="Erledigt" />
@@ -335,7 +341,7 @@ function EntryDetail({ id }: { id: number }) {
   if (!e) return null;
 
   return (
-    <div className="px-7 pb-12 pt-8">
+    <div className="px-7 pb-12 pt-11">
       <small className="text-dim">{fmtWhen(e.created_at)} · {e.source === "schnellerfassung" ? "Schnellerfassung" : "notiert"}</small>
       <p className="font-hand selectable mt-1 whitespace-pre-wrap text-[1.7rem] leading-[1.2]">{e.original}</p>
       <div className="mt-1 text-[0.8rem] text-dim">Original, bleibt immer so erhalten.</div>

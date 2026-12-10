@@ -5,7 +5,7 @@
  */
 import { format } from "date-fns";
 import { de } from "date-fns/locale";
-import { entries, joinPath, knowledge, people, search, tasks, topics, type Entry, type Knowledge, type Suggestion } from "./repo";
+import { entries, joinPath, knowledge, people, phaseOf, search, tasks, topics, type Entry, type Knowledge, type Phase, type Suggestion } from "./repo";
 import { changed } from "./store";
 import { isTauri } from "./utils";
 import type { Settings } from "./settings";
@@ -391,4 +391,191 @@ Wenn die Daten die Frage nicht beantworten, sag das ehrlich in einem Satz und se
   });
   const j = JSON.parse(raw) as { answer: string; known: boolean };
   return { answer: (j.answer ?? "").trim(), known: !!j.known, sources: sources.slice(0, 6) };
+}
+
+/* ---------- Tagesplan ---------- */
+
+export const toMin = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+export const toHHMM = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min % 60)).padStart(2, "0")}`;
+
+export interface PlanProposal {
+  note: string;
+  blocks: { task_id: number | null; title: string | null; start: string; minutes: number; lane: number; note: string | null }[];
+}
+
+/** Startzeit für den Plan: jetzt (auf 15 Minuten aufgerundet), frühestens Arbeitsbeginn */
+export function planStart(s: Settings) {
+  const now = new Date();
+  const n = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
+  return Math.max(toMin(s.day_start), n);
+}
+
+/** Einfacher Plan ohne KI: Fälliges zuerst, je 45 Minuten, Pause um 12. */
+export async function simplePlan(s: Settings, fixed: { start: string; minutes: number }[]): Promise<PlanProposal> {
+  const open = (await tasks.open()).filter((t) => !t.done_at);
+  const today = format(new Date(), "yyyy-MM-dd");
+  const pick = [...open.filter((t) => t.due && t.due <= today), ...open.filter((t) => t.due && t.due > today).slice(0, 3)].slice(0, 6);
+  const end = toMin(s.day_end);
+  const busy = fixed.map((f) => [toMin(f.start), toMin(f.start) + f.minutes] as const);
+  let t = planStart(s);
+  const blocks: PlanProposal["blocks"] = [];
+  for (const k of pick) {
+    const len = Math.min(120, Math.max(30, Math.round(((k.effort_hours ?? 0.75) * 60) / 15) * 15));
+    for (const [a, b] of busy) if (t < b && t + len > a) t = b;
+    if (t + len > end) break;
+    blocks.push({ task_id: k.id, title: null, start: toHHMM(t), minutes: len, lane: 0, note: null });
+    t += len + 15;
+  }
+  return { note: pick.length ? "Fälliges zuerst. Schieb die Blöcke, wie es für dich passt." : "Heute ist nichts fällig. Plane dir ein, was dich weiterbringt.", blocks };
+}
+
+const PLAN_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    note: { type: "STRING", description: "1 bis 2 Sätze: wie der Tag aufgebaut ist und warum, Du-Form" },
+    blocks: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          task_id: { type: "INTEGER", nullable: true },
+          title: { type: "STRING", nullable: true, description: "nur für Blöcke ohne Aufgabe, z. B. 'Mittagspause' oder 'Puffer'" },
+          start: { type: "STRING", description: "HH:MM" },
+          minutes: { type: "INTEGER" },
+          lane: { type: "INTEGER", description: "0 = Hauptarbeit, 1 = läuft nebenher (z. B. Installation, Upload, Warten auf Rückmeldung)" },
+          note: { type: "STRING", nullable: true, description: "kurzer Hinweis, z. B. 'während die Installation läuft' oder 'Pass auf: ...'" },
+        },
+        required: ["start", "minutes", "lane"],
+      },
+    },
+  },
+  required: ["note", "blocks"],
+};
+
+/** Gemini schlägt einen Tagesplan vor. Feste Blöcke (Termine) bleiben, wo sie sind. */
+export async function planDay(s: Settings, fixed: { title: string | null; start: string; minutes: number }[]): Promise<PlanProposal> {
+  const open = (await tasks.open()).slice(0, 90);
+  const tl = await topics.list({ status: "aktiv" });
+  const tmap = new Map(tl.map((t) => [t.id, t]));
+  const know = await knowledgeContext(open.map((t) => t.title).join(" "), 20);
+  const start = planStart(s);
+  const prompt = [
+    `Heute ist ${format(new Date(), "EEEE, yyyy-MM-dd", { locale: de })}. Es ist ${format(new Date(), "HH:mm")}.`,
+    `Plane von ${toHHMM(start)} bis ${s.day_end}.`,
+    `Feste Termine (nicht verschieben, nichts darüber legen):`,
+    ...(fixed.length ? fixed.map((f) => `${f.start} für ${f.minutes} Min: ${f.title ?? "Termin"}`) : ["(keine)"]),
+    "",
+    `Offene Aufgaben (id | Titel | Frist | Thema | Phase | wartet auf | geschätzte Stunden):`,
+    ...open.map((t) => {
+      const tp = t.topic_id ? tmap.get(t.topic_id) : undefined;
+      return `${t.id} | ${t.title} | ${t.due ?? "-"} | ${tp?.name ?? "-"} | ${tp ? phaseOf(tp) : "-"} | ${tp?.blocker ?? "-"} | ${t.effort_hours ?? "-"}`;
+    }),
+    "",
+    `Leanders Wissen:`,
+    ...(know.length ? know : ["(noch nichts)"]),
+  ].join("\n");
+  const system = `Du planst Leanders Arbeitstag (IT und Salesforce-Admin) als Zeitleiste. Ziel: realistisch, nicht überladen, er soll sich nicht verzetteln.
+- Zuerst Überfälliges und heute Fälliges, dann was andere blockiert oder schnell erledigt ist, dann ein größerer Fokusblock für ein Thema in Umsetzung.
+- Ähnliches zusammenlegen (z. B. mehrere Salesforce-Kleinigkeiten in einen Block hintereinander).
+- Dinge, die von selbst laufen (Installationen, Updates, Datenimporte, Sandbox-Refresh, auf Rückmeldung warten), in lane 1 legen und parallel eine Aufgabe in lane 0 planen. Im note sagen, was währenddessen geht.
+- Aufgaben, deren Thema "wartet" ist, nur einplanen, wenn man selbst etwas tun kann (z. B. nachhaken).
+- Blöcke 15 bis 120 Minuten, auf 15 Minuten gerundet. Höchstens 70 Prozent der Zeit verplanen, Puffer lassen. Mittagspause um 12 Uhr, 30 Minuten, falls in der Zeit.
+- Nutze das Wissen für Hinweise ("Pass auf: ...").
+- Keine Überschneidungen in lane 0. Deutsch.`;
+  const raw = await generate(s.ai_model, system, prompt, PLAN_SCHEMA);
+  const j = JSON.parse(raw) as PlanProposal;
+  const ids = new Set(open.map((t) => t.id));
+  return {
+    note: (j.note ?? "").trim(),
+    blocks: (j.blocks ?? [])
+      .filter((b) => /^\d{1,2}:\d{2}$/.test(b.start) && (b.task_id ? ids.has(b.task_id) : b.title))
+      .map((b) => ({
+        task_id: b.task_id ?? null,
+        title: b.task_id ? null : b.title,
+        start: toHHMM(toMin(b.start)),
+        minutes: Math.min(240, Math.max(15, Math.round((b.minutes || 30) / 15) * 15)),
+        lane: b.lane === 1 ? 1 : 0,
+        note: b.note?.trim() || null,
+      })),
+  };
+}
+
+/* ---------- Lage: wo stehe ich überall? ---------- */
+
+export interface Lage {
+  at: string;
+  focus: string;
+  combos: { title: string; topic_ids: number[]; why: string }[];
+  parallel: { text: string; topic_ids: number[] }[];
+}
+
+const LAGE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    topics: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "INTEGER" },
+          phase: { type: "STRING", enum: ["idee", "richtung", "umsetzung", "wartet"] },
+          blocker: { type: "STRING", nullable: true, description: "nur bei wartet: worauf oder auf wen, 2 bis 6 Wörter" },
+        },
+        required: ["id", "phase"],
+      },
+    },
+    focus: { type: "STRING", description: "2 bis 3 kurze Sätze: wo Leander gerade steht und wo die Richtung fehlt. Du-Form." },
+    combos: {
+      type: "ARRAY",
+      description: "Themen, die man zusammen erledigen kann",
+      items: {
+        type: "OBJECT",
+        properties: { title: { type: "STRING" }, topic_ids: { type: "ARRAY", items: { type: "INTEGER" } }, why: { type: "STRING" } },
+        required: ["title", "topic_ids", "why"],
+      },
+    },
+    parallel: {
+      type: "ARRAY",
+      description: "Was nebenher geht: 'X braucht noch A, währenddessen kannst du B'",
+      items: {
+        type: "OBJECT",
+        properties: { text: { type: "STRING" }, topic_ids: { type: "ARRAY", items: { type: "INTEGER" } } },
+        required: ["text", "topic_ids"],
+      },
+    },
+  },
+  required: ["topics", "focus", "combos", "parallel"],
+};
+
+/** Gemini schätzt alle offenen Themen ein: Phase, worauf sie warten, was zusammenpasst, was nebenher geht. */
+export async function assessLage(s: Settings): Promise<Lage> {
+  const list = (await topics.list({ status: "aktiv" })).slice(0, 150);
+  const titles = await Promise.all(list.map((t) => tasks.forTopic(t.id).then((ks) => ks.filter((k) => !k.done_at).slice(0, 5).map((k) => k.title + (k.due ? ` (bis ${k.due})` : "")))));
+  const prompt = [
+    `Heute ist ${format(new Date(), "yyyy-MM-dd")}.`,
+    `Themen (id | Name | Ordner | Status | zuletzt bewegt | Notizen-Anfang | offene Aufgaben):`,
+    ...list.map((t, i) => `${t.id} | ${t.name} | ${t.area ?? "-"} | ${t.status} | ${t.last_activity.slice(0, 10)} | ${(t.description ?? "").replace(/\s+/g, " ").slice(0, 160)} | ${titles[i].join("; ") || "-"}`),
+  ].join("\n");
+  const system = `Du verschaffst Leander (IT und Salesforce-Admin) einen Überblick auf einen Blick über alle seine offenen Themen.
+- Phase je Thema: "idee" (nur gedacht, noch keine konkreten Schritte), "richtung" (es fehlt eine Entscheidung, Anforderung oder Klärung, bevor es weitergeht), "umsetzung" (klar, was zu tun ist), "wartet" (hängt an jemand anderem, an Lieferung, Lizenz, Rückmeldung). Bei "wartet" kurz worauf.
+- combos: bis zu 5 Gruppen von Themen, die man in einem Rutsch erledigen kann (gleiches System, gleicher Ort, gleiche Person, gleicher Deployment-Schritt). Nur echte Treffer.
+- parallel: bis zu 5 Hinweise, was nebenher geht, z. B. "Testrechner: Installation läuft lange, währenddessen kannst du im Flow Angebotsfreigabe weitermachen" oder "Lizenz für X fehlt noch, solange kannst du Y vorbereiten".
+- Kurz, konkret, Deutsch, Du-Form.`;
+  const raw = await generate(s.ai_model, system, prompt, LAGE_SCHEMA);
+  const j = JSON.parse(raw) as { topics: { id: number; phase: Phase; blocker?: string | null }[] } & Omit<Lage, "at">;
+  const ids = new Set(list.map((t) => t.id));
+  for (const r of j.topics ?? []) {
+    if (!ids.has(r.id) || !["idee", "richtung", "umsetzung", "wartet"].includes(r.phase)) continue;
+    await topics.setPhase(r.id, r.phase, r.phase === "wartet" ? (r.blocker ?? null) : null);
+  }
+  const clean = (a: number[]) => (a ?? []).filter((id) => ids.has(id));
+  return {
+    at: new Date().toISOString(),
+    focus: (j.focus ?? "").trim(),
+    combos: (j.combos ?? []).map((c) => ({ ...c, topic_ids: clean(c.topic_ids) })).filter((c) => c.topic_ids.length > 1),
+    parallel: (j.parallel ?? []).map((p) => ({ ...p, topic_ids: clean(p.topic_ids) })),
+  };
 }

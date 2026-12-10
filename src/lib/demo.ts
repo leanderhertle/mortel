@@ -116,4 +116,17 @@ export async function seedDemo(db: Db) {
     "Salesforce › Deployments",
     iso(5),
   ]);
+
+  // Überblick: einige Phasen und eine Beispiel-Einschätzung
+  await db.execute("UPDATE topics SET phase = 'wartet', blocker = 'Rückmeldung Herr Maier' WHERE id = 1");
+  await db.execute("UPDATE topics SET phase = 'richtung' WHERE id = 2");
+  await db.execute("UPDATE topics SET phase = 'idee' WHERE id = 7");
+  await db.execute("INSERT INTO settings(key, value) VALUES ('lage', $1)", [
+    JSON.stringify({
+      at: iso(0, 9),
+      focus: "Du hast vier Dinge in Umsetzung, das ist viel. Bei den Opportunity-Produkten fehlt die Entscheidung vom Vertrieb, bevor du weiterbauen kannst.",
+      combos: [{ title: "Ein Salesforce-Deployment", topic_ids: [2, 4], why: "beides braucht die Sandbox, in einem Rutsch testen und einspielen" }],
+      parallel: [{ text: "Testrechner Konstruktion: die CAD-Installation läuft lange, währenddessen kannst du am Report Umsatz pro Region weitermachen.", topic_ids: [7] }],
+    }),
+  ]);
 }

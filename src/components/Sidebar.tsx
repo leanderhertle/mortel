@@ -18,16 +18,16 @@ export function Sidebar() {
 
   const items: { id: View; label: string; n?: number | string }[] = [
     { id: "heute", label: "Heute", n: counts?.today || "" },
-    { id: "logbuch", label: "Logbuch", n: unsorted?.length ? `${unsorted.length} neu` : "" },
     { id: "aufgaben", label: "Aufgaben", n: counts?.open || "" },
     { id: "themen", label: "Themen", n: allTopics?.length || "" },
     { id: "wissen", label: "Wissen", n: openQ ? `${openQ} ${openQ === 1 ? "Frage" : "Fragen"}` : "" },
     { id: "werkbericht", label: "Werkbericht" },
+    { id: "logbuch", label: "Logbuch", n: unsorted?.length ? `${unsorted.length} neu` : "" },
   ];
 
   return (
     <aside className="flex h-full w-[232px] shrink-0 flex-col gap-0.5 bg-side px-3 pb-2 pt-4">
-      <div className="flex items-center gap-2 px-2.5 pb-4 pt-1">
+      <div data-tauri-drag-region className="flex items-center gap-2 px-2.5 pb-4 pt-1">
         <i className="inline-block h-5 w-5 rounded-md bg-acc" />
         <span className="serif text-[1.36rem] font-semibold">Mortel</span>
         <Tip text="Einstellungen" side="bottom">

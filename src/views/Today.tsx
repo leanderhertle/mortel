@@ -1,5 +1,6 @@
 import { Moon } from "lucide-react";
 import { CaptureBox } from "@/components/CaptureBox";
+import { DayPlan } from "@/components/DayPlan";
 import { SunDoodle, Sticky, Underline } from "@/components/Doodles";
 import { EntryCard, FailedNote, SuggestionCard, TaskRow } from "@/components/Rows";
 import { Button } from "@/components/ui";
@@ -51,6 +52,8 @@ export function Today() {
           </div>
         </section>
       )}
+
+      <DayPlan />
 
       <section className="mt-7">
         <h3 className="mb-1 text-[0.93rem] font-medium text-mute">Fällig</h3>

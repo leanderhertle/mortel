@@ -8,6 +8,7 @@ import { tasks, type Task } from "@/lib/repo";
 import { useLocal, useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { TaskTree } from "./TaskTree";
+import { Overview } from "./Overview";
 
 function bucket(t: Task) {
   if (!t.due) return "Ohne Frist";
@@ -25,7 +26,7 @@ export function Tasks() {
   const { data: done = [] } = useQuery(() => tasks.done(doneLimit + 1), [doneLimit]);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
-  const [mode, setMode] = useLocal<"baum" | "liste">("aufgaben-ansicht", "baum");
+  const [mode, setMode] = useLocal<"lage" | "baum" | "liste">("aufgaben-ansicht-2", "lage");
 
   async function add() {
     if (!title.trim()) return;
@@ -37,12 +38,13 @@ export function Tasks() {
   const groups = ORDER.map((g) => [g, open.filter((t) => bucket(t) === g)] as const).filter(([, l]) => l.length);
 
   return (
-    <div className={cn("mx-auto px-8 pb-16 pt-9", mode === "baum" ? "max-w-[920px]" : "max-w-[760px]")}>
+    <div className={cn("mx-auto px-8 pb-16 pt-9", mode === "lage" ? "max-w-[1120px]" : mode === "baum" ? "max-w-[920px]" : "max-w-[760px]")}>
       <div className="mb-5 flex items-end justify-between gap-4">
         <h1 className="serif text-[2.15rem] font-medium leading-[1.15]">Aufgaben</h1>
         <div className="flex shrink-0 rounded-lg bg-hover p-0.5 text-[0.9rem]">
           {(
             [
+              ["lage", "Überblick"],
               ["baum", "Nach Themen"],
               ["liste", "Nach Frist"],
             ] as const
@@ -53,7 +55,8 @@ export function Tasks() {
           ))}
         </div>
       </div>
-      <div className="flex items-center gap-2 rounded-2xl border border-line bg-card px-3 py-2">
+      {mode === "lage" && <Overview />}
+      {mode !== "lage" && <div className="flex items-center gap-2 rounded-2xl border border-line bg-card px-3 py-2">
         <Plus size={17} className="ml-1 text-acc" />
         <input
           value={title}
@@ -66,7 +69,7 @@ export function Tasks() {
         <Button size="sm" variant="primary" onClick={add} disabled={!title.trim()}>
           Anlegen
         </Button>
-      </div>
+      </div>}
 
       {mode === "baum" && <TaskTree />}
       {mode === "liste" && groups.map(([g, list]) => (
@@ -81,7 +84,7 @@ export function Tasks() {
       ))}
       {mode === "liste" && !open.length && <div className="font-hand mt-10 text-center text-[1.5rem] text-dim">alles erledigt. wirklich alles.</div>}
 
-      {done.length > 0 && (
+      {mode !== "lage" && done.length > 0 && (
         <section className="mt-10">
           <h3 className="mb-1 text-[0.93rem] font-medium text-dim">Erledigt</h3>
           <div className="opacity-55 transition-opacity hover:opacity-80">

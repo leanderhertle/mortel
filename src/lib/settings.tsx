@@ -30,6 +30,10 @@ export const DEFAULTS = {
   backup_auto: "an",
   update_auto: "an",
   last_seen_version: "",
+  day_start: "08:00",
+  day_end: "16:30",
+  plan_note: "",
+  lage: "",
 };
 export type SettingKey = keyof typeof DEFAULTS;
 export type Settings = typeof DEFAULTS;

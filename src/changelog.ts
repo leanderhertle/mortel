@@ -1,6 +1,18 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.8.0",
+    date: "2026-12-10",
+    items: [
+      "Die dunkle Fensterleiste ist weg. Mortel geht bis an den oberen Rand, oben rechts nur Minimieren, Maximieren, Schließen. Ziehen am oberen Rand verschiebt das Fenster.",
+      "Heute: „Dein Tag“ als Zeitleiste. „Tag vorschlagen“ plant deine Aufgaben ein (mit Gemini klüger, ohne Schlüssel einfach Fälliges zuerst). Blöcke verschieben, länger ziehen, abhaken, Termine eintragen.",
+      "Was von selbst läuft (Installation, Import), landet rechts in der Spur „nebenher“, mit Hinweis, was du währenddessen machen kannst.",
+      "Aufgaben: neuer „Überblick“. Jedes Thema als kleine Karte in Idee, Richtung fehlt, In Umsetzung oder Wartet. Karten per Ziehen umsortieren, Filter nach Hauptordner.",
+      "„Lage einschätzen“: Gemini ordnet alle Themen ein, sagt worauf etwas wartet, was zusammenpasst und was nebenher geht.",
+      "Das Logbuch steht in der Seitenleiste jetzt unten.",
+    ],
+  },
+  {
     version: "0.7.0",
     date: "2026-12-10",
     items: [

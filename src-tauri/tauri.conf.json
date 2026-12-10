@@ -21,7 +21,9 @@
         "center": true,
         "visible": false,
         "backgroundColor": "#262624",
-        "theme": "Dark"
+        "theme": "Dark",
+        "decorations": false,
+        "shadow": true
       },
       {
         "label": "capture",
@@ -45,7 +47,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "createUpdaterArtifacts": true,
     "publisher": "Leander",
     "shortDescription": "Aufgaben, Logbuch und Doku",
@@ -62,7 +66,9 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["German"],
+        "languages": [
+          "German"
+        ],
         "displayLanguageSelector": false,
         "startMenuFolder": "Mortel"
       }
