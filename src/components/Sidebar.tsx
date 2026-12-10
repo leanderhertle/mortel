@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Kbd, Tip } from "@/components/ui";
 import { dayKey, de } from "@/lib/dates";
 import { useNav, type View } from "@/lib/nav";
-import { activityByDay, entries, statusOf, tasks, topics } from "@/lib/repo";
+import { activityByDay, entries, knowledge, statusOf, tasks, topics } from "@/lib/repo";
 import { useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -14,12 +14,14 @@ export function Sidebar() {
   const { data: allTopics } = useQuery(() => topics.list({ status: "aktiv" }), []);
   const { data: unsorted } = useQuery(() => entries.list({ unsorted: true, limit: 999 }), []);
   const { data: recent } = useQuery(() => topics.recent(6), []);
+  const { data: openQ } = useQuery(() => knowledge.countOpen(), []);
 
   const items: { id: View; label: string; n?: number | string }[] = [
     { id: "heute", label: "Heute", n: counts?.today || "" },
     { id: "logbuch", label: "Logbuch", n: unsorted?.length ? `${unsorted.length} neu` : "" },
     { id: "aufgaben", label: "Aufgaben", n: counts?.open || "" },
     { id: "themen", label: "Themen", n: allTopics?.length || "" },
+    { id: "wissen", label: "Wissen", n: openQ ? `${openQ} ${openQ === 1 ? "Frage" : "Fragen"}` : "" },
     { id: "werkbericht", label: "Werkbericht" },
   ];
 

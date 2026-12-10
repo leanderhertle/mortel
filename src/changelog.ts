@@ -1,6 +1,17 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.7.0",
+    date: "2026-12-10",
+    items: [
+      "Neu: „Wissen“ in der Seitenleiste. Mortel stellt dir Fragen, deren Antwort künftig Arbeit spart, z. B. „Was muss auf Konstruktions-PCs installiert werden?“. Beantworten, wenn du Zeit hast.",
+      "Was du beantwortest, nutzt Gemini beim Einsortieren: es schlägt passende Teilaufgaben vor und schreibt „Pass auf: …“ in die Notizen des Themas.",
+      "Fragen kommen beim Einsortieren neuer Notizen oder auf Knopfdruck: „Fragen aus meinen Aufgaben sammeln“.",
+      "Strg+K: Mortel fragen. Ganze Fragen wie „Was muss ich in SF noch machen?“ beantwortet Mortel aus deinen Aufgaben, Notizen und deinem Wissen.",
+      "Die Suche findet jetzt auch etwas, wenn du ganze Sätze eintippst.",
+    ],
+  },
+  {
     version: "0.6.0",
     date: "2026-12-10",
     items: [

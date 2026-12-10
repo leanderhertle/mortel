@@ -21,6 +21,7 @@ import { Tasks } from "./views/Tasks";
 import { Today } from "./views/Today";
 import { Topics } from "./views/Topics";
 import { Werkbericht } from "./views/Werkbericht";
+import { Knowledge } from "./views/Knowledge";
 
 export default function App() {
   return (
@@ -132,7 +133,7 @@ function Shell() {
     return () => document.removeEventListener("contextmenu", h);
   }, []);
 
-  const View = { heute: Today, logbuch: Logbook, aufgaben: Tasks, themen: Topics, werkbericht: Werkbericht }[nav.view];
+  const View = { heute: Today, logbuch: Logbook, aufgaben: Tasks, themen: Topics, wissen: Knowledge, werkbericht: Werkbericht }[nav.view];
 
   return (
     <div className="flex h-full">

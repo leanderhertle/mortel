@@ -39,6 +39,8 @@ export interface Suggestion {
   subcategory?: string | null;
   /** Infos und Deutung für die Notizen des Themas */
   notes?: string | null;
+  /** Fragen an Leander, deren Antwort künftig hilft (landen im Wissen) */
+  questions?: { question: string; why?: string | null }[];
   error?: string;
 }
 
@@ -78,6 +80,7 @@ export interface Task {
   effort_hours?: number | null;
   source_key?: string | null;
   topic_name?: string | null;
+  topic_area?: string | null;
   person_name?: string | null;
 }
 
@@ -242,7 +245,7 @@ export const entries = {
 
 /* ---------------- Aufgaben ---------------- */
 
-const TASK_SELECT = `SELECT k.*, t.name AS topic_name, p.name AS person_name
+const TASK_SELECT = `SELECT k.*, t.name AS topic_name, t.area AS topic_area, p.name AS person_name
   FROM tasks k LEFT JOIN topics t ON t.id = k.topic_id LEFT JOIN people p ON p.id = k.person_id`;
 
 export const tasks = {
@@ -312,28 +315,115 @@ export const people = {
 /* ---------------- Suche ---------------- */
 
 export interface Hit {
-  kind: "entry" | "topic" | "task";
+  kind: "entry" | "topic" | "task" | "knowledge";
   ref_id: number;
   title: string;
   snip: string;
 }
 
+/** Füllwörter, die bei Fragen in ganzen Sätzen die Suche nur verhindern */
+const STOP = new Set(
+  "a an am auf aus bei bin bis da das dass dem den der des die doch du ein eine einem einen einer es für gibt hab habe hat ich ihr im in ist ja kann man mein meine mir mit muss müssen nach noch nicht nur ob oder sich sie sind so soll und uns vom von vor war was wer wie wo wir zu zum zur alles alle denn eigentlich mal machen mache gerade schon welche welcher welches".split(" "),
+);
+
 export async function search(term: string): Promise<Hit[]> {
-  const words = term
-    .replace(/["'*()^:{}\[\]-]/g, " ")
+  const all = term
+    .replace(/["'*()^:{}\[\]?!.,;-]/g, " ")
     .split(/\s+/)
     .filter(Boolean)
-    .slice(0, 8);
-  if (!words.length) return [];
-  const match = words.map((w) => `"${w}"*`).join(" ");
-  const rows = await q<Hit>(
-    `SELECT kind, ref_id, title, snippet(search, 3, '«', '»', '…', 14) AS snip
-     FROM search WHERE search MATCH $1 ORDER BY rank LIMIT 40`,
-    [match],
-  );
-  // Titel für Einträge aus dem Text bilden
+    .slice(0, 12);
+  if (!all.length) return [];
+  const run = (words: string[], op: string) =>
+    q<Hit>(
+      `SELECT kind, ref_id, title, snippet(search, 3, '«', '»', '…', 14) AS snip
+       FROM search WHERE search MATCH $1 ORDER BY rank LIMIT 40`,
+      [words.map((w) => `"${w}"*`).join(op)],
+    );
+  let rows = await run(all, " ");
+  // Ganze Sätze: Füllwörter weglassen, und wenn alles zusammen nichts findet, reicht ein Wort
+  const key = all.filter((w) => !STOP.has(w.toLowerCase()) && w.length > 1);
+  if (!rows.length && key.length) rows = await run(key, " ");
+  if (!rows.length && key.length > 1) rows = await run(key, " OR ");
   return rows.map((r) => ({ ...r, ref_id: Number(r.ref_id) }));
 }
+
+/* ---------------- Wissen ---------------- */
+
+export interface Knowledge {
+  id: number;
+  question: string;
+  answer: string | null;
+  why: string | null;
+  area: string | null;
+  topic_id: number | null;
+  task_id: number | null;
+  status: "offen" | "beantwortet" | "verworfen";
+  source: string;
+  created_at: string;
+  answered_at: string | null;
+  topic_name?: string | null;
+  task_title?: string | null;
+}
+
+const K_SELECT = `SELECT n.*, t.name AS topic_name, k.title AS task_title FROM knowledge n
+  LEFT JOIN topics t ON t.id = n.topic_id LEFT JOIN tasks k ON k.id = n.task_id`;
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ").trim();
+
+export const knowledge = {
+  open: () => q<Knowledge>(`${K_SELECT} WHERE n.status = 'offen' ORDER BY n.created_at DESC`),
+  answered: () => q<Knowledge>(`${K_SELECT} WHERE n.status = 'beantwortet' ORDER BY coalesce(n.area, 'zzz'), n.answered_at DESC`),
+  get: (id: number) => one<Knowledge>(`${K_SELECT} WHERE n.id = $1`, [id]),
+  countOpen: async () => (await one<{ n: number }>("SELECT count(*) AS n FROM knowledge WHERE status = 'offen'"))?.n ?? 0,
+  /** Legt eine Frage an, außer es gibt sie (fast wörtlich) schon. Gibt die id oder null zurück. */
+  async ask(k: { question: string; why?: string | null; area?: string | null; topic_id?: number | null; task_id?: number | null; source?: string }) {
+    const qn = k.question.trim();
+    if (qn.length < 6) return null;
+    const ex = await q<{ question: string }>("SELECT question FROM knowledge");
+    if (ex.some((e) => norm(e.question) === norm(qn))) return null;
+    const r = await x("INSERT INTO knowledge(question, why, area, topic_id, task_id, source, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [
+      qn,
+      k.why?.trim() || null,
+      k.area || null,
+      k.topic_id ?? null,
+      k.task_id ?? null,
+      k.source ?? "ki",
+      nowIso(),
+    ]);
+    changed();
+    return r.lastInsertId!;
+  },
+  /** Selbst etwas Wissenswertes festhalten (gleich beantwortet). */
+  async add(question: string, answer: string, area?: string | null) {
+    const r = await x("INSERT INTO knowledge(question, answer, area, status, source, created_at, answered_at) VALUES ($1,$2,$3,'beantwortet','selbst',$4,$4)", [
+      question.trim(),
+      answer.trim(),
+      area || null,
+      nowIso(),
+    ]);
+    changed();
+    return r.lastInsertId!;
+  },
+  async answer(id: number, answer: string) {
+    await x("UPDATE knowledge SET answer = $1, status = 'beantwortet', answered_at = $2 WHERE id = $3", [answer.trim(), nowIso(), id]);
+    changed();
+  },
+  async update(id: number, patch: Partial<Pick<Knowledge, "question" | "answer" | "area" | "status">>) {
+    const sets: string[] = [];
+    const p: unknown[] = [];
+    for (const [k, v] of Object.entries(patch)) {
+      p.push(v);
+      sets.push(`${k} = $${p.length}`);
+    }
+    p.push(id);
+    await x(`UPDATE knowledge SET ${sets.join(", ")} WHERE id = $${p.length}`, p);
+    changed();
+  },
+  async remove(id: number) {
+    await x("DELETE FROM knowledge WHERE id = $1", [id]);
+    changed();
+  },
+};
 
 /* ---------------- Aktivität & Werkbericht ---------------- */
 
@@ -415,7 +505,8 @@ export async function exportAll() {
     q("SELECT * FROM people"),
     q("SELECT * FROM day_closings"),
   ]);
-  return { app: "Mortel", exported_at: nowIso(), topics: t, entries: e, tasks: k, people: p, day_closings: c };
+  const w = await q("SELECT * FROM knowledge");
+  return { app: "Mortel", exported_at: nowIso(), topics: t, entries: e, tasks: k, people: p, day_closings: c, knowledge: w };
 }
 
 export async function vacuumInto(path: string) {

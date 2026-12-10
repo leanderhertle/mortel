@@ -5,7 +5,7 @@
  */
 import { format } from "date-fns";
 import { de } from "date-fns/locale";
-import { entries, joinPath, people, tasks, topics, type Entry, type Suggestion } from "./repo";
+import { entries, joinPath, knowledge, people, search, tasks, topics, type Entry, type Knowledge, type Suggestion } from "./repo";
 import { changed } from "./store";
 import { isTauri } from "./utils";
 import type { Settings } from "./settings";
@@ -40,6 +40,18 @@ const SCHEMA = {
     notes: { type: "STRING", nullable: true, description: "Infos für die Notizen des Themas: Fakten aus der Notiz als kurze Stichpunkte (je Zeile mit '• '), dazu höchstens 1-2 Zeilen Deutung mit 'Vermutlich: ' oder 'Tipp: '" },
     clean: { type: "STRING", description: "die Notiz minimal aufgeräumt" },
     person: { type: "STRING", nullable: true, description: "wer hat angefragt oder ist beteiligt, nur wenn genannt" },
+    questions: {
+      type: "ARRAY",
+      description: "0 bis 2 Fragen an Leander, deren Antwort bei dieser und künftigen ähnlichen Aufgaben hilft",
+      items: {
+        type: "OBJECT",
+        properties: {
+          question: { type: "STRING", description: "kurze, allgemeingültige Frage, z. B. 'Was muss auf Konstruktions-PCs installiert werden?'" },
+          why: { type: "STRING", nullable: true, description: "ein halber Satz, wofür die Antwort künftig hilft" },
+        },
+        required: ["question"],
+      },
+    },
     tasks: {
       type: "ARRAY",
       items: {
@@ -66,7 +78,21 @@ Regeln:
 - Aufgaben nur, wenn wirklich etwas zu tun ist. Titel kurz und mit Verb ("Flow-Trigger prüfen"). Leere Liste, wenn nichts zu tun ist.
 - Fristen nur, wenn genannt (z. B. "bis Freitag", "morgen", "nächste Woche"). Rechne relativ zum heutigen Datum. "nächste Woche" = Montag der nächsten Woche.
 - Person nur, wenn jemand namentlich genannt ist, der etwas angefragt hat oder beteiligt ist.
+- Wissen: Du bekommst Leanders gesammeltes Wissen (Frage und Antwort). Nutze es aktiv: Wenn es zur Notiz passt, schlage daraus konkrete Teilaufgaben vor (z. B. die Programme, die laut Wissen auf einen Konstruktions-PC gehören) und schreibe Warnungen in "notes" mit "Pass auf: ..." (z. B. Lizenz vorher bestellen, Treiber, Rechte). Erfinde kein Wissen, das nicht dasteht.
+- "questions": Stelle 0 bis 2 Fragen, wenn Leander Wissen hat, das du brauchst, um solche Aufgaben künftig selbst vorzubereiten: wiederkehrende Abläufe, Standard-Software, Ansprechpartner, Besonderheiten der Firma. Allgemeingültig formulieren ("Was muss auf Konstruktions-PCs installiert werden?"), nicht zur einzelnen Notiz ("Wann ist der Termin?"). Keine Frage, die das vorhandene Wissen oder die offenen Fragen schon abdecken. Lieber keine Frage als eine unnötige.
 Antworte ausschließlich im vorgegebenen JSON-Format.`;
+
+/** Beantwortetes Wissen als Text für Prompts: das Passende zuerst, insgesamt begrenzt. */
+export async function knowledgeContext(text: string, max = 40) {
+  const all = await knowledge.answered();
+  let pick: Knowledge[] = all;
+  if (all.length > max) {
+    const hits = (await search(text)).filter((h) => h.kind === "knowledge").map((h) => h.ref_id);
+    const byHit = hits.map((id) => all.find((k) => k.id === id)).filter(Boolean) as Knowledge[];
+    pick = [...new Set([...byHit, ...all])].slice(0, max);
+  }
+  return pick.map((k) => `F: ${k.question}${k.area ? ` (${k.area})` : ""}\nA: ${(k.answer ?? "").slice(0, 600)}`);
+}
 
 export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
   const list = await topics.list({ status: "aktiv" });
@@ -74,6 +100,8 @@ export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
   const areas = JSON.parse(s.areas || "[]") as string[];
   const folders = [...new Set(all.map((t) => t.area).filter(Boolean) as string[])].sort();
   const today = new Date();
+  const know = await knowledgeContext(e.original);
+  const openQ = await knowledge.open();
   const prompt = [
     `Heute ist ${format(today, "EEEE, yyyy-MM-dd", { locale: de })}.`,
     `Bisherige Bereiche aus den Einstellungen (als Hauptordner nutzbar): ${areas.join(", ") || "keine"}.`,
@@ -81,6 +109,11 @@ export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
     ...(folders.length ? folders.slice(0, 120) : ["(noch keine)"]),
     `Vorhandene Themen (id | Name | Ordner):`,
     ...list.slice(0, 80).map((t) => `${t.id} | ${t.name} | ${t.area ?? "-"}`),
+    "",
+    `Leanders Wissen:`,
+    ...(know.length ? know : ["(noch nichts)"]),
+    `Offene Fragen (nicht nochmal stellen):`,
+    ...(openQ.length ? openQ.slice(0, 60).map((k) => `- ${k.question}`) : ["(keine)"]),
     "",
     `Notiz:`,
     e.original,
@@ -97,6 +130,7 @@ export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
     notes: j.notes?.trim() || null,
     clean: (j.clean ?? "").trim() || e.original,
     person: j.person?.trim() || null,
+    questions: (j.questions ?? []).filter((x) => x.question?.trim()).slice(0, 2).map((x) => ({ question: x.question.trim(), why: x.why?.trim() || null })),
     tasks: (j.tasks ?? []).filter((t) => t.title?.trim()).map((t) => ({
       title: t.title.trim(),
       due: /^\d{4}-\d{2}-\d{2}$/.test(t.due ?? "") ? t.due! : null,
@@ -110,6 +144,7 @@ export interface Undo {
   createdTopic: number | null;
   topicBefore?: { id: number; area: string | null; description: string | null } | null;
   taskIds: number[];
+  knowledgeIds?: number[];
   prev: Pick<Entry, "topic_id" | "clean" | "person_id" | "ai_state">;
 }
 
@@ -151,11 +186,19 @@ export async function applySuggestion(e: Entry, sug: Suggestion): Promise<Undo> 
   for (const t of sug.tasks) {
     taskIds.push(await tasks.create({ title: t.title, due: t.due, due_time: t.due_time, topic_id: topicId, entry_id: e.id, person_id: personId }));
   }
+  // Fragen fürs Wissen
+  const knowledgeIds: number[] = [];
+  const area = sug.area ?? (topicId ? (await topics.get(topicId))?.area : null) ?? null;
+  for (const qq of sug.questions ?? []) {
+    const id = await knowledge.ask({ question: qq.question, why: qq.why, area, topic_id: topicId, task_id: taskIds[0] ?? null });
+    if (id) knowledgeIds.push(id);
+  }
   changed();
-  return { entryId: e.id, createdTopic, taskIds, prev, topicBefore };
+  return { entryId: e.id, createdTopic, taskIds, knowledgeIds, prev, topicBefore };
 }
 
 export async function undoApply(u: Undo) {
+  for (const id of u.knowledgeIds ?? []) await knowledge.remove(id);
   for (const id of u.taskIds) await tasks.remove(id);
   await entries.update(u.entryId, { ...u.prev, ai_state: "vorschlag" });
   if (u.createdTopic) await topics.remove(u.createdTopic);
@@ -228,4 +271,124 @@ export async function summarizeDay(s: Settings, lines: string[]) {
     "Fasse Leanders Arbeitstag in 3 bis 5 kurzen, freundlichen Sätzen auf Deutsch zusammen. Sachlich, ohne Floskeln, in der Du-Form. Hebe hervor, was geschafft wurde, und nenne offene Punkte für morgen.",
     lines.join("\n"),
   );
+}
+
+/* ---------- Wissen: Fragen sammeln und Fragen beantworten ---------- */
+
+const QUESTIONS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    questions: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          question: { type: "STRING" },
+          why: { type: "STRING", nullable: true },
+          topic_id: { type: "INTEGER", nullable: true },
+          task_id: { type: "INTEGER", nullable: true },
+        },
+        required: ["question"],
+      },
+    },
+  },
+  required: ["questions"],
+};
+
+/** Gemini schaut über die offenen Aufgaben und stellt Fragen, deren Antworten künftig Arbeit sparen. */
+export async function collectQuestions(s: Settings, max = 8) {
+  const open = (await tasks.open()).slice(0, 150);
+  const know = await knowledgeContext("", 60);
+  const openQ = await knowledge.open();
+  const prompt = [
+    `Offene Aufgaben (Aufgaben-id | Titel | Thema-id | Thema | Ordner):`,
+    ...open.map((t) => `${t.id} | ${t.title} | ${t.topic_id ?? "-"} | ${t.topic_name ?? "-"} | ${t.topic_area ?? "-"}`),
+    "",
+    `Schon bekanntes Wissen:`,
+    ...(know.length ? know : ["(noch nichts)"]),
+    `Schon gestellte offene Fragen:`,
+    ...(openQ.length ? openQ.map((k) => `- ${k.question}`) : ["(keine)"]),
+  ].join("\n");
+  const system = `Du bist Leanders Assistent (IT-Fachinformatiker, Salesforce-Admin und allgemeine IT in einer Firma). Du willst seine Aufgaben künftig selbst vorbereiten können: Teilaufgaben vorschlagen und ihn warnen ("Pass auf: ..."). Dafür fehlt dir Firmenwissen, das nur er hat.
+Stelle bis zu ${max} Fragen, deren Antworten bei vielen seiner Aufgaben helfen: wiederkehrende Abläufe (z. B. "Was gehört zur Einrichtung eines neuen Mitarbeiter-PCs?"), Standard-Software je Abteilung (z. B. "Was muss auf Konstruktions-PCs installiert werden?"), Ansprechpartner, Freigaben, Salesforce-Besonderheiten (Sandbox, Deployments, Profile), typische Stolpersteine.
+- Allgemeingültig, kurz, eine Sache pro Frage, Deutsch, Du-Form.
+- Nichts, was das Wissen oder die offenen Fragen schon abdecken.
+- Gib die passende Aufgaben-id und Thema-id an, aus der die Frage entstanden ist.
+- "why": halber Satz, wobei die Antwort künftig hilft.`;
+  const raw = await generate(s.ai_model, system, prompt, QUESTIONS_SCHEMA);
+  const j = JSON.parse(raw) as { questions: { question: string; why?: string | null; topic_id?: number | null; task_id?: number | null }[] };
+  let n = 0;
+  for (const qq of (j.questions ?? []).slice(0, max)) {
+    const task = qq.task_id ? open.find((t) => t.id === qq.task_id) : undefined;
+    const topicId = task?.topic_id ?? (qq.topic_id && open.some((t) => t.topic_id === qq.topic_id) ? qq.topic_id : null);
+    const area = topicId ? ((await topics.get(topicId))?.area ?? null) : null;
+    if (await knowledge.ask({ question: qq.question, why: qq.why, topic_id: topicId, task_id: task?.id ?? null, area })) n++;
+  }
+  changed();
+  return n;
+}
+
+export interface AskAnswer {
+  answer: string;
+  known: boolean;
+  sources: { kind: "knowledge" | "task" | "topic" | "entry"; id: number; label: string }[];
+}
+
+/** "Frag Mortel": beantwortet eine Frage aus Wissen, Aufgaben, Themen und Notizen. */
+export async function askMortel(question: string, s: Settings): Promise<AskAnswer> {
+  const hits = (await search(question)).slice(0, 25);
+  const ctx: string[] = [];
+  const sources: AskAnswer["sources"] = [];
+  for (const h of hits) {
+    if (h.kind === "knowledge") {
+      const k = await knowledge.get(h.ref_id);
+      if (k) {
+        ctx.push(`[W${k.id}] Wissen: ${k.question}\n${k.answer ?? ""}`);
+        sources.push({ kind: "knowledge", id: k.id, label: k.question });
+      }
+    } else if (h.kind === "task") {
+      const t = await tasks.get(h.ref_id);
+      if (t) {
+        ctx.push(`[A${t.id}] Aufgabe${t.done_at ? " (erledigt)" : " (offen)"}${t.due ? `, fällig ${t.due}` : ""}: ${t.title}${t.topic_name ? ` · Thema ${t.topic_name}` : ""}${t.notes ? `\n${t.notes}` : ""}`);
+        sources.push({ kind: "task", id: t.id, label: t.title });
+      }
+    } else if (h.kind === "topic") {
+      const t = await topics.get(h.ref_id);
+      if (t) {
+        ctx.push(`[T${t.id}] Thema ${t.name} (${t.status}${t.area ? `, ${t.area}` : ""})${t.description ? `\n${t.description.slice(0, 1200)}` : ""}`);
+        sources.push({ kind: "topic", id: t.id, label: t.name });
+      }
+    } else {
+      const e = await entries.get(h.ref_id);
+      if (e) {
+        ctx.push(`[N${e.id}] Notiz vom ${e.created_at.slice(0, 10)}: ${(e.clean || e.original).slice(0, 800)}`);
+        sources.push({ kind: "entry", id: e.id, label: (e.clean || e.original).replace(/\s+/g, " ").slice(0, 80) });
+      }
+    }
+  }
+  // Allgemeine Fragen ("was muss ich alles machen?") brauchen den Überblick über offene Aufgaben
+  const open = (await tasks.open()).slice(0, 60);
+  const know = await knowledgeContext(question, 30);
+  const prompt = [
+    `Heute ist ${format(new Date(), "EEEE, yyyy-MM-dd", { locale: de })}.`,
+    `Frage: ${question}`,
+    "",
+    `Passende Fundstellen:`,
+    ...(ctx.length ? ctx : ["(keine)"]),
+    "",
+    `Leanders Wissen:`,
+    ...(know.length ? know : ["(noch nichts)"]),
+    "",
+    `Offene Aufgaben (Überblick):`,
+    ...open.map((t) => `[A${t.id}] ${t.title}${t.due ? ` (fällig ${t.due})` : ""}${t.topic_name ? ` · ${t.topic_name}` : ""}`),
+  ].join("\n");
+  const system = `Du bist Mortel, Leanders Arbeits-Gedächtnis. Beantworte seine Frage kurz und konkret auf Deutsch, in der Du-Form, nur aus den gegebenen Daten (Wissen, Aufgaben, Themen, Notizen). Stichpunkte mit "• " sind gut. Nenne Fristen. Wenn etwas laut Wissen wichtig ist, schreibe "Pass auf: ...".
+Wenn die Daten die Frage nicht beantworten, sag das ehrlich in einem Satz und setze known auf false. Erfinde nichts.`;
+  const raw = await generate(s.ai_model, system, prompt, {
+    type: "OBJECT",
+    properties: { answer: { type: "STRING" }, known: { type: "BOOLEAN" } },
+    required: ["answer", "known"],
+  });
+  const j = JSON.parse(raw) as { answer: string; known: boolean };
+  return { answer: (j.answer ?? "").trim(), known: !!j.known, sources: sources.slice(0, 6) };
 }

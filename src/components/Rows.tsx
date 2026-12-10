@@ -167,6 +167,26 @@ export function SuggestionCard({ e, topicsList }: { e: Entry; topicsList: Topic[
             <p className="serif selectable text-[1rem] leading-[1.45]">{sug.clean}</p>
           </>
         )}
+        {(sug.questions?.length ?? 0) > 0 && (
+          <>
+            <span className="self-start text-dim">Frage an dich</span>
+            <div className="flex flex-col gap-0.5">
+              {sug.questions!.map((q, i) => (
+                <span key={i} className="flex items-start gap-2 text-mute">
+                  <span className="flex-1">{q.question}</span>
+                  <button
+                    onClick={() => setSug({ ...sug, questions: sug.questions!.filter((_, j) => j !== i) })}
+                    className="mt-1 text-dim hover:text-ink"
+                    aria-label="Frage weglassen"
+                  >
+                    <X size={13} />
+                  </button>
+                </span>
+              ))}
+              <span className="text-[0.8rem] text-dim">landet unter Wissen, beantworten wenn du Zeit hast</span>
+            </div>
+          </>
+        )}
         {sug.person && (
           <>
             <span className="text-dim">Person</span>

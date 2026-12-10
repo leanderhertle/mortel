@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 
-export type View = "heute" | "logbuch" | "aufgaben" | "themen" | "werkbericht";
+export type View = "heute" | "logbuch" | "aufgaben" | "themen" | "wissen" | "werkbericht";
 export type Selection = { kind: "topic" | "task" | "entry"; id: number } | null;
 export type SettingsSection =
   | "aussehen"

@@ -85,4 +85,35 @@ export async function seedDemo(db: Db) {
   }
   await db.execute("UPDATE tasks SET title = 'Opportunity-Prozess komplett neu gebaut' WHERE id = (SELECT id FROM tasks WHERE is_win = 1 ORDER BY id LIMIT 1)");
   await db.execute("UPDATE tasks SET title = 'Schnittstelle zu proALPHA läuft wieder' WHERE id = (SELECT id FROM tasks WHERE is_win = 1 ORDER BY id DESC LIMIT 1)");
+
+  // Wissen: eine offene Frage aus einer Aufgabe, zwei Antworten
+  await db.execute("INSERT INTO topics(name, area, status, created_at, last_activity) VALUES ($1,$2,'in_arbeit',$3,$3)", [
+    "Testrechner Konstruktion einrichten",
+    "Hardware › PC-Installation",
+    iso(1),
+  ]);
+  const tp = (await db.select<{ id: number }>("SELECT max(id) AS id FROM topics"))[0].id;
+  await db.execute("INSERT INTO tasks(title, topic_id, due, created_at) VALUES ($1,$2,$3,$4)", ["Testrechner für Konstruktion mit Bildschirm aufbauen", tp, day(1), iso(1)]);
+  const tk = (await db.select<{ id: number }>("SELECT max(id) AS id FROM tasks"))[0].id;
+  await db.execute("INSERT INTO knowledge(question, why, area, topic_id, task_id, created_at) VALUES ($1,$2,$3,$4,$5,$6)", [
+    "Was muss auf Konstruktions-PCs installiert werden?",
+    "damit ich beim nächsten Konstruktions-PC die Installationsliste vorschlagen kann",
+    "Hardware › PC-Installation",
+    tp,
+    tk,
+    iso(0, 9),
+  ]);
+  await db.execute("INSERT INTO knowledge(question, area, created_at) VALUES ($1,$2,$3)", ["Wer gibt neue Salesforce-Lizenzen frei?", "Salesforce › Lizenzen", iso(0, 9)]);
+  await db.execute("INSERT INTO knowledge(question, answer, area, status, source, created_at, answered_at) VALUES ($1,$2,$3,'beantwortet','ki',$4,$4)", [
+    "Was gehört zur Einrichtung eines neuen Mitarbeiter-PCs?",
+    "• Windows-Updates, BitLocker an\n• Office, Teams, Adobe Reader\n• Drucker 1. OG verbinden\n• Salesforce-Benutzer erst nach Freigabe vom Vertriebsleiter",
+    "Hardware › PC-Installation",
+    iso(3),
+  ]);
+  await db.execute("INSERT INTO knowledge(question, answer, area, status, source, created_at, answered_at) VALUES ($1,$2,$3,'beantwortet','selbst',$4,$4)", [
+    "Deployments in Salesforce",
+    "Immer erst in der Sandbox testen. Änderungssets am Donnerstag nach 16 Uhr einspielen, vorher Andrea Bescheid geben.",
+    "Salesforce › Deployments",
+    iso(5),
+  ]);
 }
