@@ -33,3 +33,7 @@ Technik: Tauri 2, React, TypeScript, Tailwind, Radix/shadcn-Stil, cmdk, Sonner, 
 3. GitHub Actions baut den Installer und veröffentlicht das Release. Installierte Apps finden das Update von selbst.
 
 Die Updates sind signiert. Dafür braucht das Repo die Secrets `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

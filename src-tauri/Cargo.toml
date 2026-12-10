@@ -1,6 +1,7 @@
 [package]
 name = "mortel"
 version = "0.5.1"
+license = "MIT"
 description = "Mortel – Aufgaben, Logbuch und Doku"
 authors = ["Leander"]
 edition = "2021"
