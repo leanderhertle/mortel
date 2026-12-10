@@ -107,6 +107,8 @@ export function SuggestionCard({ e, topicsList }: { e: Entry; topicsList: Topic[
     return parsed.new_topic ?? "";
   });
   const [keep, setKeep] = useState<boolean[]>(() => parsed?.tasks.map(() => true) ?? []);
+  const [folder, setFolder] = useState(() => parsed?.area ?? "");
+  const [notes, setNotes] = useState(() => parsed?.notes ?? "");
   if (!sug) return null;
 
   const existing = topicsList.find((t) => t.name.toLowerCase() === topicName.trim().toLowerCase());
@@ -117,6 +119,8 @@ export function SuggestionCard({ e, topicsList }: { e: Entry; topicsList: Topic[
       topic_id: existing?.id ?? null,
       new_topic: existing ? null : topicName.trim() || null,
       tasks: sug!.tasks.filter((_, i) => keep[i]),
+      area: folder.trim() || null,
+      notes: notes.trim() || null,
     };
     const undo = await applySuggestion(e, final);
     toast("Übernommen", { action: { label: "Rückgängig", onClick: () => undoApply(undo) } });
@@ -144,6 +148,19 @@ export function SuggestionCard({ e, topicsList }: { e: Entry; topicsList: Topic[
           </datalist>
           {topicName.trim() && !existing && <span className="whitespace-nowrap text-[0.82rem] text-acc">neu</span>}
         </div>
+        <span className="text-dim">Ordner</span>
+        <Input value={folder} onChange={(ev) => setFolder(ev.target.value)} placeholder="Hauptordner › Unterordner" className="h-8" />
+        {notes && (
+          <>
+            <span className="self-start pt-1 text-dim">Notizen</span>
+            <textarea
+              value={notes}
+              onChange={(ev) => setNotes(ev.target.value)}
+              rows={Math.min(6, notes.split("\n").length + 1)}
+              className="selectable w-full resize-y rounded-md bg-side px-2 py-1.5 text-[0.9rem] leading-[1.45] text-mute outline-none"
+            />
+          </>
+        )}
         {sug.clean !== e.original && (
           <>
             <span className="self-start pt-1 text-dim">Aufgeräumt</span>

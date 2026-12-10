@@ -34,8 +34,20 @@ export interface Suggestion {
   clean: string;
   person: string | null;
   tasks: { title: string; due: string | null; due_time: string | null }[];
+  /** Ordner: Hauptordner und Unterordner, z. B. Hardware › PC-Installation */
+  category?: string | null;
+  subcategory?: string | null;
+  /** Infos und Deutung für die Notizen des Themas */
+  notes?: string | null;
   error?: string;
 }
+
+export const PATH_SEP = " › ";
+export const joinPath = (a?: string | null, b?: string | null) => [a?.trim(), b?.trim()].filter(Boolean).join(PATH_SEP) || null;
+export const splitPath = (p?: string | null): [string, string | null] => {
+  const [a, ...rest] = (p ?? "").split(PATH_SEP);
+  return [a?.trim() || "Ohne Bereich", rest.join(PATH_SEP).trim() || null];
+};
 export interface Entry {
   id: number;
   original: string;
