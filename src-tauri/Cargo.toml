@@ -1,6 +1,6 @@
 [package]
 name = "mortel"
-version = "0.3.1"
+version = "0.4.0"
 description = "Mortel – Aufgaben, Logbuch und Doku"
 authors = ["Leander"]
 edition = "2021"

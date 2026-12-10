@@ -1,6 +1,14 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.4.0",
+    date: "2026-12-10",
+    items: [
+      "Der Werkbericht ist jetzt eine kleine Stadt: Jedes Thema ist ein Gebäude, jede erledigte Sache ein Fenster. Je mehr Arbeit, desto höher das Haus.",
+      "Große Erfolge leuchten in deiner Farbe und bekommen eine Fahne auf dem Dach. Klick auf ein Haus öffnet das Thema.",
+    ],
+  },
+  {
     version: "0.3.1",
     date: "2026-12-10",
     items: [

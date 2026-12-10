@@ -13,7 +13,7 @@ import { Circled } from "./Doodles";
 export async function toggleTask(t: Task, done: boolean) {
   await tasks.setDone(t.id, done);
   if (done)
-    toast("Erledigt. Ein Stein mehr in deiner Mauer.", {
+    toast("Erledigt. Ein Fenster mehr leuchtet in deiner Stadt.", {
       description: t.title,
       action: { label: "Rückgängig", onClick: () => tasks.setDone(t.id, false) },
     });

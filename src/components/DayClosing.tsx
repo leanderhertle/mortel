@@ -62,7 +62,7 @@ export function DayClosing() {
       {data && (
         <div className="mb-4 grid grid-cols-3 gap-3 text-center">
           {[
-            [data.st.length, "Steine gesetzt"],
+            [data.st.length, "erledigt"],
             [data.es.length, "Notizen"],
             [data.due.length, "bis morgen fällig"],
           ].map(([n, l]) => (

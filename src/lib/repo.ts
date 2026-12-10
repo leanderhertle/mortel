@@ -346,19 +346,24 @@ export interface Stone {
   at: string;
   is_win: number;
   effort: number | null;
+  topic_id: number | null;
+  topic_name: string | null;
+  area: string | null;
 }
 
 /** Jede erledigte Sache ist ein Stein: erledigte Aufgaben, abgeschlossene Themen, geholfene Leute. */
 export async function stones(fromDay: string): Promise<Stone[]> {
   return q<Stone>(
     `SELECT * FROM (
-       SELECT 'task' AS kind, id, title AS label, done_at AS at, is_win, effort_hours AS effort FROM tasks
+       SELECT 'task' AS kind, k.id, k.title AS label, k.done_at AS at, k.is_win, k.effort_hours AS effort, t.id AS topic_id, t.name AS topic_name, t.area AS area
+         FROM tasks k LEFT JOIN topics t ON t.id = k.topic_id
+         WHERE k.done_at IS NOT NULL AND date(k.done_at, 'localtime') >= $1
+       UNION ALL
+       SELECT 'topic', id, name, done_at, is_win, NULL, id, name, area FROM topics
          WHERE done_at IS NOT NULL AND date(done_at, 'localtime') >= $1
        UNION ALL
-       SELECT 'topic', id, name, done_at, is_win, NULL FROM topics
-         WHERE done_at IS NOT NULL AND date(done_at, 'localtime') >= $1
-       UNION ALL
-       SELECT 'help', e.id, 'Frage von ' || p.name || ' geklärt', e.created_at, 0, NULL FROM entries e JOIN people p ON p.id = e.person_id
+       SELECT 'help', e.id, 'Frage von ' || p.name || ' geklärt', e.created_at, 0, NULL, t.id, t.name, t.area
+         FROM entries e JOIN people p ON p.id = e.person_id LEFT JOIN topics t ON t.id = e.topic_id
          WHERE date(e.created_at, 'localtime') >= $1
      ) ORDER BY at ASC`,
     [fromDay],

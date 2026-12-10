@@ -347,7 +347,7 @@ function Salesforce() {
       <Row title="Org-Adresse" sub="Für Links aus Mortel direkt ins Setup, z. B. https://firma.my.salesforce.com">
         <Input value={s.sf_org_url} onChange={(e) => set("sf_org_url", e.target.value)} placeholder="https://…my.salesforce.com" className="h-8 w-[280px]" />
       </Row>
-      <Row title="Setup Audit Trail importieren" sub="CSV aus Salesforce: jede Änderung wird ein Stein im Werkbericht. Mehrfach importieren ist kein Problem.">
+      <Row title="Setup Audit Trail importieren" sub="CSV aus Salesforce: jede Änderung wird ein Fenster in deiner Werkbericht-Stadt. Mehrfach importieren ist kein Problem.">
         <Button
           size="sm"
           onClick={() => {
@@ -369,7 +369,7 @@ function Werk() {
       <Row title="Seit wann machst du Salesforce?" sub="Ab hier zählt „Seit Start“">
         <input type="date" value={s.werk_start} onChange={(e) => set("werk_start", e.target.value)} className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]" />
       </Row>
-      <Row title="Stunden pro Stein" sub="Was ein Dienstleister grob pro erledigter Sache abrechnen würde">
+      <Row title="Stunden pro erledigter Sache" sub="Was ein Dienstleister grob pro erledigter Sache abrechnen würde">
         <Input type="number" step="0.5" min="0.25" value={s.werk_hours_per_stone} onChange={(e) => set("werk_hours_per_stone", e.target.value)} className="h-8 w-[100px]" />
       </Row>
       <Row title="Tagessatz in €" sub="Typisch für Salesforce-Berater: 900 bis 1.400 €">

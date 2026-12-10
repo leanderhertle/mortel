@@ -157,7 +157,7 @@ function TopicDetail({ id }: { id: number }) {
           value={t.status}
           onChange={(v) => {
             topics.update(id, { status: v });
-            if (v === "erledigt") toast("Thema abgeschlossen. Ein großer Stein für die Mauer.");
+            if (v === "erledigt") toast("Thema abgeschlossen. Dein Haus in der Stadt ist fertig.");
           }}
           options={STATUS.map((x) => ({ value: x.id, label: x.label }))}
           className="h-7 rounded-full border-0 px-3 text-[0.86rem]"

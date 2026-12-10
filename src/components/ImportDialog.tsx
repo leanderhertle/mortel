@@ -201,7 +201,7 @@ function Audit() {
     setBusy(true);
     try {
       const n = await importAudit(groups);
-      toast(`${n} Steine aus dem Audit Trail übernommen`, { description: "Doppelte Einträge werden beim nächsten Import übersprungen." });
+      toast(`${n} erledigte Einträge aus dem Audit Trail übernommen`, { description: "Doppelte Einträge werden beim nächsten Import übersprungen." });
       nav.setImportOpen(null);
       nav.go("werkbericht");
     } catch (e) {
@@ -220,7 +220,7 @@ function Audit() {
         <li>
           Auf <b className="font-medium text-ink">Herunterladen</b> klicken. Du bekommst eine CSV mit den Änderungen der letzten 6 Monate.
         </li>
-        <li>Die Datei hier auswählen. Mortel macht pro Tag und Setup-Bereich einen Stein daraus.</li>
+        <li>Die Datei hier auswählen. Mortel fasst pro Tag und Setup-Bereich zu einem Eintrag zusammen.</li>
       </ol>
       <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       <Button onClick={() => fileRef.current?.click()}>
@@ -242,7 +242,7 @@ function Audit() {
           </div>
           <div className="rounded-xl bg-card px-4 py-3">
             <div className="serif text-[1.25rem]">
-              {groups.length} Steine aus {groups.reduce((a, g) => a + g.actions.length, 0)} Änderungen
+              {groups.length} Einträge aus {groups.reduce((a, g) => a + g.actions.length, 0)} Änderungen
             </div>
             {groups.length > 0 && (
               <div className="text-[0.88rem] text-dim">

@@ -2,6 +2,7 @@ import NumberFlow from "@number-flow/react";
 import { differenceInCalendarWeeks, format, startOfMonth, startOfWeek } from "date-fns";
 import { useState } from "react";
 import { History } from "lucide-react";
+import { buildCity, City, type Building } from "@/components/City";
 import { Underline } from "@/components/Doodles";
 import { Button } from "@/components/ui";
 import { dayKey, de, fmtWhen, parse } from "@/lib/dates";
@@ -27,36 +28,6 @@ function estimate(list: Stone[], s: Settings) {
   return { days: Math.round(days), money: Math.round(money / 100) * 100 };
 }
 
-function Wall({ list, onHover, small }: { list: Stone[]; onHover?: (s: Stone | null) => void; small?: boolean }) {
-  return (
-    <div
-      className="flex flex-wrap-reverse gap-[3px] pb-1"
-      style={{ borderBottom: "2px solid color-mix(in srgb, var(--acc) 35%, #262624)" }}
-      onMouseLeave={() => onHover?.(null)}
-    >
-      {list.map((st, i) => (
-        <i
-          key={st.kind + st.id}
-          onMouseEnter={() => onHover?.(st)}
-          title={small ? st.label : undefined}
-          className="block rounded-[2px] transition-colors hover:!bg-ink"
-          style={{
-            height: small ? 10 : 13,
-            flex: `1 0 ${st.kind === "topic" ? (small ? 30 : 40) : small ? 14 : 20}px`,
-            background: st.is_win
-              ? "var(--acc)"
-              : st.kind === "help"
-                ? "color-mix(in srgb, var(--acc) 35%, #262624)"
-                : "color-mix(in srgb, var(--acc) 60%, #262624)",
-            animation: `stone-in .5s ${Math.min(i * 8, 1600)}ms backwards`,
-          }}
-        />
-      ))}
-      {!list.length && <div className="font-hand py-2 text-[1.25rem] text-dim">der erste Stein kommt mit der ersten erledigten Sache</div>}
-    </div>
-  );
-}
-
 /** Kleine Karte auf der Heute-Seite */
 export function WerkMini() {
   const { s } = useSettings();
@@ -74,9 +45,9 @@ export function WerkMini() {
         Seit du Salesforce übernommen hast · {weeks} {weeks === 1 ? "Woche" : "Wochen"}
       </div>
       <div className="serif my-3 text-[2.2rem] font-semibold leading-[1.1]">
-        <NumberFlow value={list.length} locales="de-DE" /> {list.length === 1 ? "Stein" : "Steine"} gesetzt.
+        <NumberFlow value={list.length} locales="de-DE" /> Sachen erledigt.
       </div>
-      <Wall list={list} small />
+      <City buildings={buildCity(list, Number(s.werk_hours_per_stone) || 2.5)} small />
       {list.length > 0 && (
         <div className="serif mt-3 text-[1.08rem] text-mute">
           Ein Dienstleister hätte dafür geschätzt <b className="font-semibold text-ink">~ {est.days} Personentage</b> abgerechnet.
@@ -97,7 +68,8 @@ export function Werkbericht() {
   const { s } = useSettings();
   const nav = useNav();
   const [period, setPeriod] = useState<Period>("start");
-  const [hover, setHover] = useState<Stone | null>(null);
+  const [hover, setHover] = useState<{ b: Building; s?: Stone | null } | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   const from = fromOf(period, s);
   const { data: list = [] } = useQuery(() => stones(from), [from]);
   const { data: st } = useQuery(() => werkStats(from), [from]);
@@ -105,6 +77,8 @@ export function Werkbericht() {
   const nTasks = list.filter((x) => x.kind === "task").length;
   const nTopics = list.filter((x) => x.kind === "topic").length;
   const wins = list.filter((x) => x.is_win);
+  const city = buildCity(list, Number(s.werk_hours_per_stone) || 2.5);
+  const tallest = [...city].sort((a, b) => b.hours - a.hours).slice(0, 6);
   const label = period === "woche" ? "diese Woche" : period === "monat" ? `im ${format(new Date(), "MMMM", { locale: de })}` : `seit ${format(parse(from), "d. MMMM", { locale: de })}`;
 
   return (
@@ -133,24 +107,62 @@ export function Werkbericht() {
 
       <div className="relative rounded-2xl bg-card px-6 pb-5 pt-5">
         <span className="font-hand playful absolute right-5 top-4 rotate-[4deg] text-[1.4rem] font-semibold text-acc">das warst alles du.</span>
-        <div className="serif mb-4 text-[2.6rem] font-semibold leading-[1.1]">
-          <NumberFlow value={list.length} locales="de-DE" /> {list.length === 1 ? "Stein" : "Steine"} gesetzt.
+        <div className="serif text-[2.6rem] font-semibold leading-[1.1]">
+          <NumberFlow value={list.length} locales="de-DE" /> Sachen erledigt.
         </div>
-        <Wall list={list} onHover={setHover} />
-        <div className="mt-1.5 flex justify-between text-[0.8rem] text-dim">
+        <div className="mb-3 text-mute">
+          Deine Stadt hat {city.length} {city.length === 1 ? "Gebäude" : "Gebäude"}. Jedes Thema ist ein Haus, jedes Fenster eine erledigte Sache.
+        </div>
+        <City
+          buildings={city}
+          focus={focus ?? hover?.b.key ?? null}
+          onHover={(b, st) => setHover(b ? { b, s: st } : null)}
+          onPick={(b) => b.topicId && nav.go("themen", { kind: "topic", id: b.topicId })}
+        />
+        <div className="mt-1 flex justify-between text-[0.8rem] text-dim">
           <span>{format(parse(from), "d. MMM", { locale: de })}</span>
           <span>heute</span>
         </div>
-        <div className="mt-2 h-6 text-[0.92rem]">
+        <div className="mt-2 h-6 truncate text-[0.92rem]">
           {hover ? (
-            <span>
-              <span className="text-ink">{hover.label}</span>
-              <span className="text-dim"> · {fmtWhen(hover.at, false)}{hover.is_win ? " · großer Erfolg" : ""}</span>
-            </span>
+            hover.s ? (
+              <span>
+                <span className="text-ink">{hover.s.label}</span>
+                <span className="text-dim">
+                  {" "}
+                  · {hover.b.name} · {fmtWhen(hover.s.at, false)}
+                  {hover.s.is_win ? " · großer Erfolg" : ""}
+                </span>
+              </span>
+            ) : (
+              <span>
+                <span className="text-ink">{hover.b.name}</span>
+                <span className="text-dim">
+                  {" "}
+                  · {hover.b.stones.length} erledigt · ~{Math.round(hover.b.hours)} Std.{hover.b.topicId ? " · klicken zum Öffnen" : ""}
+                </span>
+              </span>
+            )
           ) : (
-            <span className="text-dim">Fahr über einen Stein, um zu sehen, was es war.</span>
+            <span className="text-dim">Fahr über ein Haus oder ein Fenster, um zu sehen, was es war.</span>
           )}
         </div>
+        {tallest.length > 1 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <span className="mr-1 py-0.5 text-[0.84rem] text-dim">Größte Gebäude:</span>
+            {tallest.map((b) => (
+              <button
+                key={b.key}
+                onMouseEnter={() => setFocus(b.key)}
+                onMouseLeave={() => setFocus(null)}
+                onClick={() => b.topicId && nav.go("themen", { kind: "topic", id: b.topicId })}
+                className="rounded-full bg-hover px-2.5 py-0.5 text-[0.84rem] text-mute hover:text-ink"
+              >
+                {b.name} <span className="text-dim">{Math.round(b.hours)} Std.</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap gap-8">
           {[
@@ -174,7 +186,7 @@ export function Werkbericht() {
             Ein Dienstleister hätte dafür geschätzt <b className="font-semibold text-ink">~ <NumberFlow value={est.days} locales="de-DE" /> Personentage</b> abgerechnet. Das
             sind rund <b className="font-semibold text-ink"><NumberFlow value={est.money} locales="de-DE" format={{ style: "currency", currency: "EUR", maximumFractionDigits: 0 }} /></b>.
             <div className="mt-1 font-sans text-[0.8rem] text-dim">
-              Schätzung: {s.werk_hours_per_stone} Std. pro Stein (oder der Aufwand aus deinen Handoffs), {s.werk_day_rate} € Tagessatz. Anpassbar in den Einstellungen.
+              Schätzung: {s.werk_hours_per_stone} Std. pro erledigter Sache (oder der Aufwand aus deinen Handoffs), {s.werk_day_rate} € Tagessatz. Anpassbar in den Einstellungen.
             </div>
           </div>
         )}
