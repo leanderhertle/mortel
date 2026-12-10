@@ -1,4 +1,4 @@
-import { FileUp, Sparkles, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, FileUp, Sparkles, Star } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, Checkbox, Dialog, Textarea } from "@/components/ui";
@@ -14,6 +14,7 @@ import {
   type AuditRow,
   type BackfillItem,
 } from "@/lib/importer";
+import { analyzeChunk, applyHandoffs, chunkPages, existingTopicNames, pdfToPages, type HandoffStrand } from "@/lib/handoffs";
 import { useNav } from "@/lib/nav";
 import { topics } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
@@ -39,6 +40,7 @@ export function ImportDialog() {
             [
               ["nachtragen", "Aus dem Kopf / Freitext"],
               ["audit", "Salesforce Setup Audit Trail"],
+              ["handoffs", "Claude-Handoffs (PDF)"],
             ] as const
           ).map(([id, l]) => (
             <button
@@ -51,7 +53,7 @@ export function ImportDialog() {
           ))}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-7 py-5">{tab === "nachtragen" ? <Backfill /> : <Audit />}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-7 py-5">{tab === "nachtragen" ? <Backfill /> : tab === "audit" ? <Audit /> : <Handoffs />}</div>
     </Dialog>
   );
 }
@@ -260,6 +262,170 @@ function Audit() {
               {busy ? "Übernehme …" : "Übernehmen"}
             </Button>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Handoffs() {
+  const nav = useNav();
+  const { s } = useSettings();
+  const { data: key } = useQuery(() => hasKey(), []);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [chunks, setChunks] = useState<string[] | null>(null);
+  const [pages, setPages] = useState(0);
+  const [progress, setProgress] = useState<{ at: number; failed: number } | null>(null);
+  const [strands, setStrands] = useState<HandoffStrand[] | null>(null);
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [openStrand, setOpenStrand] = useState<number | null>(null);
+  const stop = useRef(false);
+
+  async function onFile(f: File) {
+    try {
+      const p = await pdfToPages(await f.arrayBuffer());
+      setPages(p.length);
+      setChunks(chunkPages(p));
+      setStrands(null);
+    } catch (e) {
+      toast.error("PDF ließ sich nicht lesen", { description: String(e) });
+    }
+  }
+
+  async function analyze() {
+    if (!chunks) return;
+    stop.current = false;
+    const known = await existingTopicNames();
+    const all: HandoffStrand[] = [];
+    let failed = 0;
+    for (let i = 0; i < chunks.length && !stop.current; i++) {
+      setProgress({ at: i, failed });
+      try {
+        const r = await analyzeChunk(chunks[i], s, known);
+        r.forEach((x) => !known.includes(x.topic) && known.push(x.topic));
+        all.push(...r);
+      } catch (e) {
+        failed++;
+        console.warn("Teil fehlgeschlagen", i, e);
+      }
+    }
+    setProgress(null);
+    all.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+    setStrands(all);
+    if (failed) toast.warning(`${failed} von ${chunks.length} Teilen konnte Gemini nicht auswerten.`, { description: "Der Rest ist trotzdem da. Du kannst die PDF später nochmal importieren, doppelt wird nichts." });
+  }
+
+  async function apply() {
+    const r = await applyHandoffs(strands!, (si, ii) => !off.has(si + ":" + ii));
+    toast(`Übernommen: ${r.done} erledigt, ${r.open} offen, ${r.docs} Doku-Einträge`);
+    nav.setImportOpen(null);
+    nav.go("werkbericht");
+  }
+
+  if (!key)
+    return (
+      <div className="text-mute">
+        Dafür braucht Mortel einen Gemini-Schlüssel.{" "}
+        <button className="text-acc underline" onClick={() => nav.openSettings("ki")}>
+          In den Einstellungen hinterlegen
+        </button>
+      </div>
+    );
+
+  if (strands) {
+    const items = strands.flatMap((st, si) => st.items.map((it, ii) => ({ it, on: !off.has(si + ":" + ii) })));
+    const doneOn = items.filter((x) => x.on && x.it.kind === "erledigt");
+    const hours = doneOn.reduce((a, x) => a + (x.it.hours ?? 0), 0);
+    const toggle = (k: string) => {
+      const n = new Set(off);
+      n.has(k) ? n.delete(k) : n.add(k);
+      setOff(n);
+    };
+    return (
+      <div>
+        <div className="mb-3 rounded-xl bg-card px-4 py-3">
+          <div className="serif text-[1.25rem]">
+            {strands.length} Handoffs · {doneOn.length} erledigte Punkte (~{Math.round(hours)} Std.) · {items.filter((x) => x.on && x.it.kind === "offen").length} offene
+          </div>
+          <div className="text-[0.88rem] text-dim">Klick auf einen Handoff, um die Punkte zu sehen und einzelne abzuwählen.</div>
+        </div>
+        {strands.map((st, si) => (
+          <div key={si} className="border-b border-line">
+            <button onClick={() => setOpenStrand(openStrand === si ? null : si)} className="flex w-full items-center gap-2 py-2.5 text-left hover:text-ink">
+              {openStrand === si ? <ChevronDown size={15} className="text-dim" /> : <ChevronRight size={15} className="text-dim" />}
+              <span className="flex-1 truncate">{st.topic}</span>
+              <span className="text-[0.84rem] text-dim">
+                {st.date ? fmtDate(st.date, "d. MMM") : "ohne Datum"} · {st.items.filter((i) => i.kind === "erledigt").length} erledigt · {st.items.filter((i) => i.kind === "offen").length} offen
+              </span>
+            </button>
+            {openStrand === si && (
+              <div className="pb-3 pl-6">
+                <p className="serif mb-2 text-[0.98rem] text-mute">{st.summary}</p>
+                {st.items.map((it, ii) => (
+                  <div key={ii} className={cn("flex items-center gap-2.5 py-1", off.has(si + ":" + ii) && "opacity-45")}>
+                    <Checkbox checked={!off.has(si + ":" + ii)} onChange={() => toggle(si + ":" + ii)} label="Übernehmen" />
+                    <span className={cn("w-[62px] text-[0.82rem]", it.kind === "erledigt" ? "text-ok" : "text-acc")}>{it.kind === "erledigt" ? "Erledigt" : "Offen"}</span>
+                    <span className="min-w-0 flex-1 truncate" title={it.detail ?? undefined}>
+                      {it.code ? it.code + ": " : ""}
+                      {it.title}
+                    </span>
+                    {it.is_win && <Star size={13} className="fill-acc text-acc" />}
+                    {it.hours != null && <span className="text-[0.82rem] tabular-nums text-dim">{it.hours} Std.</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        <div className="mt-4 flex justify-between">
+          <Button variant="ghost" size="sm" onClick={() => setStrands(null)}>
+            Verwerfen
+          </Button>
+          <Button variant="primary" onClick={apply}>
+            Übernehmen
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <p className="mb-3 text-[0.94rem] text-mute">
+        Wähl die PDF mit deinen Claude-Handoffs. Mortel liest alle Seiten, Gemini macht daraus Themen mit Doku, erledigte Arbeit mit geschätztem Aufwand und offene Punkte. Offene Punkte, die in einem
+        späteren Handoff erledigt sind, werden automatisch abgehakt. Du prüfst alles, bevor es gespeichert wird.
+      </p>
+      <p className="mb-4 text-[0.86rem] text-dim">Der Text der PDF geht dafür an Gemini (Google). Achte darauf, dass das für die Inhalte in Ordnung ist.</p>
+      <input ref={fileRef} type="file" accept=".pdf,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      <Button onClick={() => fileRef.current?.click()} disabled={!!progress}>
+        <FileUp size={15} /> PDF auswählen
+      </Button>
+      {chunks && (
+        <div className="mt-5 rounded-xl bg-card px-4 py-3">
+          <div className="serif text-[1.2rem]">
+            {pages} Seiten gelesen, {chunks.length} {chunks.length === 1 ? "Teil" : "Teile"} für Gemini
+          </div>
+          {progress ? (
+            <div className="mt-2">
+              <div className="h-1.5 overflow-hidden rounded-full bg-line">
+                <div className="h-full bg-acc transition-all" style={{ width: `${(progress.at / chunks.length) * 100}%` }} />
+              </div>
+              <div className="mt-1.5 flex justify-between text-[0.86rem] text-dim">
+                <span>
+                  Gemini liest Teil {progress.at + 1} von {chunks.length} …
+                </span>
+                <button onClick={() => (stop.current = true)} className="hover:text-ink">
+                  Abbrechen
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex justify-end">
+              <Button variant="primary" onClick={analyze}>
+                <Sparkles size={15} /> Auswerten
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

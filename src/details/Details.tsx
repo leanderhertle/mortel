@@ -212,6 +212,10 @@ function TopicDetail({ id }: { id: number }) {
 function TaskDetail({ id }: { id: number }) {
   const nav = useNav();
   const { data: t } = useQuery(() => tasks.get(id), [id]);
+  const { data: sameDay = [] } = useQuery(
+    async () => (t?.done_at && !t.source_key?.startsWith("audit:") ? tasks.auditSameDay(t.done_at) : []),
+    [t?.done_at, t?.source_key],
+  );
   const { data: tl = [] } = useQuery(() => topics.list({ status: "aktiv" }), []);
   const [person, setPerson] = useState("");
   useEffect(() => setPerson(t?.person_name ?? ""), [t?.person_name]);
@@ -265,10 +269,38 @@ function TaskDetail({ id }: { id: number }) {
           />
         </Field>
         {t.done_at && <Field label="Erledigt">{fmtWhen(t.done_at)}</Field>}
+        <Field label="Aufwand">
+          <div className="flex items-center gap-2">
+            <Input
+              type="number"
+              step="0.5"
+              min="0"
+              defaultValue={t.effort_hours ?? ""}
+              key={"eff" + t.id + (t.effort_hours ?? "")}
+              onBlur={(e) => {
+                const v = e.target.value ? Number(e.target.value) : null;
+                if (v !== (t.effort_hours ?? null)) tasks.update(id, { effort_hours: v });
+              }}
+              placeholder="–"
+              className="h-8 w-[80px]"
+            />
+            <span className="text-dim">Std. (für den Werkbericht)</span>
+          </div>
+        </Field>
         <Field label="Angelegt">{fmtWhen(t.created_at)}</Field>
       </div>
       <h3 className="mb-1 mt-5 text-[0.93rem] font-medium text-mute">Notizen</h3>
       <NotesBox value={t.notes} onSave={(v) => tasks.update(id, { notes: v })} placeholder="Details, Schritte, Links …" />
+      {sameDay.length > 0 && (
+        <>
+          <h3 className="mb-1 mt-5 text-[0.93rem] font-medium text-mute">Am selben Tag im Setup geändert</h3>
+          {sameDay.map((k) => (
+            <button key={k.id} onClick={() => nav.select({ kind: "task", id: k.id })} className="block w-full truncate py-1 text-left text-[0.9rem] text-mute hover:text-ink">
+              {k.title} <span className="text-dim">· {k.topic_name}</span>
+            </button>
+          ))}
+        </>
+      )}
       {t.entry_id && (
         <button onClick={() => nav.select({ kind: "entry", id: t.entry_id! })} className="mt-4 flex items-center gap-1.5 text-[0.9rem] text-dim hover:text-acc">
           <ArrowUpRight size={15} /> Ursprüngliche Notiz ansehen

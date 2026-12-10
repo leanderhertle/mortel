@@ -19,8 +19,10 @@ function fromOf(p: Period, s: Settings) {
   return s.werk_start || "2000-01-01";
 }
 
-function estimate(n: number, s: Settings) {
-  const days = (n * (Number(s.werk_hours_per_stone) || 2.5)) / 8;
+function estimate(list: Stone[], s: Settings) {
+  const per = Number(s.werk_hours_per_stone) || 2.5;
+  const hours = list.reduce((a, x) => a + (x.effort ?? per), 0);
+  const days = hours / 8;
   const money = days * (Number(s.werk_day_rate) || 950);
   return { days: Math.round(days), money: Math.round(money / 100) * 100 };
 }
@@ -61,7 +63,7 @@ export function WerkMini() {
   const nav = useNav();
   const from = fromOf("start", s);
   const { data: list = [] } = useQuery(() => stones(from), [from]);
-  const est = estimate(list.length, s);
+  const est = estimate(list, s);
   const weeks = Math.max(1, differenceInCalendarWeeks(new Date(), parse(from), { weekStartsOn: 1 }) + 1);
   const wins = list.filter((x) => x.is_win).slice(-3);
   return (
@@ -99,7 +101,7 @@ export function Werkbericht() {
   const from = fromOf(period, s);
   const { data: list = [] } = useQuery(() => stones(from), [from]);
   const { data: st } = useQuery(() => werkStats(from), [from]);
-  const est = estimate(list.length, s);
+  const est = estimate(list, s);
   const nTasks = list.filter((x) => x.kind === "task").length;
   const nTopics = list.filter((x) => x.kind === "topic").length;
   const wins = list.filter((x) => x.is_win);
@@ -172,7 +174,7 @@ export function Werkbericht() {
             Ein Dienstleister hätte dafür geschätzt <b className="font-semibold text-ink">~ <NumberFlow value={est.days} locales="de-DE" /> Personentage</b> abgerechnet. Das
             sind rund <b className="font-semibold text-ink"><NumberFlow value={est.money} locales="de-DE" format={{ style: "currency", currency: "EUR", maximumFractionDigits: 0 }} /></b>.
             <div className="mt-1 font-sans text-[0.8rem] text-dim">
-              Schätzung: {s.werk_hours_per_stone} Std. pro Stein, {s.werk_day_rate} € Tagessatz. Anpassbar in den Einstellungen.
+              Schätzung: {s.werk_hours_per_stone} Std. pro Stein (oder der Aufwand aus deinen Handoffs), {s.werk_day_rate} € Tagessatz. Anpassbar in den Einstellungen.
             </div>
           </div>
         )}

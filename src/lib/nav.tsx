@@ -29,8 +29,8 @@ interface Nav {
   setSearchOpen: (v: boolean) => void;
   closingOpen: boolean;
   setClosingOpen: (v: boolean) => void;
-  importOpen: "nachtragen" | "audit" | null;
-  setImportOpen: (v: "nachtragen" | "audit" | null) => void;
+  importOpen: "nachtragen" | "audit" | "handoffs" | null;
+  setImportOpen: (v: "nachtragen" | "audit" | "handoffs" | null) => void;
 }
 
 const NavCtx = createContext<Nav>(null as any);
@@ -43,7 +43,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
   const [capture, setCapture] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [closingOpen, setClosingOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState<"nachtragen" | "audit" | null>(null);
+  const [importOpen, setImportOpen] = useState<"nachtragen" | "audit" | "handoffs" | null>(null);
   const go = (v: View, s: Selection = null) => {
     setView(v);
     if (v !== "logbuch") setLogDay(null);

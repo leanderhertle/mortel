@@ -1,6 +1,16 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.3.0",
+    date: "2026-12-10",
+    items: [
+      "Claude-Handoffs aus einer PDF einlesen: Gemini macht daraus Themen mit Doku, erledigte Arbeit mit geschätztem Aufwand und offene Punkte.",
+      "Offene Punkte (z. B. AE2), die in einem späteren Handoff erledigt sind, werden automatisch abgehakt.",
+      "Jede Aufgabe kann einen Aufwand in Stunden haben. Der Werkbericht rechnet damit statt mit dem Pauschalwert.",
+      "Bei einer erledigten Aufgabe siehst du, was am selben Tag im Salesforce-Setup geändert wurde.",
+    ],
+  },
+  {
     version: "0.2.1",
     date: "2026-12-10",
     items: [

@@ -63,6 +63,8 @@ export interface Task {
   person_id: number | null;
   is_win: number;
   created_at: string;
+  effort_hours?: number | null;
+  source_key?: string | null;
   topic_name?: string | null;
   person_name?: string | null;
 }
@@ -241,6 +243,12 @@ export const tasks = {
     q<Task>(`${TASK_SELECT} WHERE k.done_at IS NULL AND k.due IS NOT NULL AND k.due <= $1 ORDER BY k.due, k.due_time IS NULL, k.due_time`, [
       plusDays(days),
     ]),
+  /** Setup-Änderungen (Audit Trail) am selben Tag */
+  auditSameDay: (iso: string) =>
+    q<Task>(
+      `${TASK_SELECT} WHERE k.source_key LIKE 'audit:%' AND date(k.done_at, 'localtime') = date($1, 'localtime') ORDER BY k.done_at`,
+      [iso],
+    ),
   forTopic: (topicId: number) =>
     q<Task>(`${TASK_SELECT} WHERE k.topic_id = $1 ORDER BY k.done_at IS NOT NULL, k.due IS NULL, k.due, k.created_at`, [topicId]),
   async create(t: { title: string; due?: string | null; due_time?: string | null; topic_id?: number | null; entry_id?: number | null; person_id?: number | null; notes?: string | null }) {
@@ -251,7 +259,7 @@ export const tasks = {
     changed();
     return r.lastInsertId!;
   },
-  async update(id: number, patch: Partial<Pick<Task, "title" | "notes" | "due" | "due_time" | "topic_id" | "person_id" | "is_win" | "done_at">>) {
+  async update(id: number, patch: Partial<Pick<Task, "title" | "notes" | "due" | "due_time" | "topic_id" | "person_id" | "is_win" | "done_at" | "effort_hours">>) {
     const sets: string[] = [];
     const p: unknown[] = [];
     for (const [k, v] of Object.entries(patch)) {
@@ -337,19 +345,20 @@ export interface Stone {
   label: string;
   at: string;
   is_win: number;
+  effort: number | null;
 }
 
 /** Jede erledigte Sache ist ein Stein: erledigte Aufgaben, abgeschlossene Themen, geholfene Leute. */
 export async function stones(fromDay: string): Promise<Stone[]> {
   return q<Stone>(
     `SELECT * FROM (
-       SELECT 'task' AS kind, id, title AS label, done_at AS at, is_win FROM tasks
+       SELECT 'task' AS kind, id, title AS label, done_at AS at, is_win, effort_hours AS effort FROM tasks
          WHERE done_at IS NOT NULL AND date(done_at, 'localtime') >= $1
        UNION ALL
-       SELECT 'topic', id, name, done_at, is_win FROM topics
+       SELECT 'topic', id, name, done_at, is_win, NULL FROM topics
          WHERE done_at IS NOT NULL AND date(done_at, 'localtime') >= $1
        UNION ALL
-       SELECT 'help', e.id, 'Frage von ' || p.name || ' geklärt', e.created_at, 0 FROM entries e JOIN people p ON p.id = e.person_id
+       SELECT 'help', e.id, 'Frage von ' || p.name || ' geklärt', e.created_at, 0, NULL FROM entries e JOIN people p ON p.id = e.person_id
          WHERE date(e.created_at, 'localtime') >= $1
      ) ORDER BY at ASC`,
     [fromDay],
