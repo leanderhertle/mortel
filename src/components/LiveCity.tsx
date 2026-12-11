@@ -318,6 +318,8 @@ function buildWorld(data: CityInput, perStone: number): World {
 }
 
 const PARKS = ["park_teich", "park_brunnen", "park_pavillon", "park_spielplatz", "park_cafe", "park_wiese", "park_sport", "park_tor"];
+const CONIFERS = ["wbaum1", "wbaum3", "wbaum7", "wbaum9", "wbaum11", "wbaum15"];
+const LEAFY = ["wbaum0", "wbaum2", "wbaum4", "wbaum5", "wbaum6", "wbaum8", "wbaum10", "wbaum12", "wbaum13", "wbaum14"];
 const NATURE = ["natur_laubwald", "natur_wiese", "natur_nadelwald", "natur_mischwald", "natur_eiche", "natur_obst", "natur_hecken", "natur_waldrand"];
 
 /* ---------------- Farben ---------------- */
@@ -673,7 +675,7 @@ export function LiveCity({
     const patrols = world.policeScore > 0 ? 1 : 0;
     for (let k = 0; k < patrols; k++) movers.push(drv("policecar", "#3d6db0", 0.4));
     // Bilder vorladen
-    for (const n of ["strasse_gerade", "strasse2_gerade", "strasse2_kreuzung", "strasse2_tkreuzung", "strasse2_kurve", ...PARKS, ...NATURE, "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
+    for (const n of ["strasse_gerade", "strasse2_gerade", "strasse2_kreuzung", "strasse2_tkreuzung", "strasse2_kurve", ...PARKS, ...NATURE, ...CONIFERS, ...LEAFY, "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
     for (const m of movers) if (m.sp) sprite(m.sp);
     for (const n of ["polizeiauto", "heli", "feuerwehrauto"]) sprite(n, false);
     for (const l of world.lots) if (l.line) sprite(l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`);
@@ -839,6 +841,14 @@ export function LiveCity({
       const [x, y] = P(fi, fj);
       blit(sp!, x, y, (sp!.m.w * k) / 2, sp!.m.h * k * 0.94, sp!.m.w * k, sp!.m.h * k, curDark, flip);
     };
+    /** Einzelner Baum aus Leanders Baumbildern, Fuß bei (fi, fj), Höhe in Kachelbreiten */
+    const single = (name: string, fi: number, fj: number, height: number, flip: boolean) => {
+      const sp = sprite(name);
+      if (!ready(sp)) return;
+      const k = (height * TW) / sp!.m.h;
+      const [x, y] = P(fi, fj);
+      blit(sp!, x, y, (sp!.m.w * k) / 2, sp!.m.h * k * 0.96, sp!.m.w * k, sp!.m.h * k, curDark, flip);
+    };
     /** weiches Rauschen für Waldstücke */
     const noise = (x: number, y: number) => {
       const xi = Math.floor(x);
@@ -922,23 +932,30 @@ export function LiveCity({
             const col = l.special === "platz" ? C.plaza : l.topic || l.special ? C.lot : l.seed < 0.5 ? C.grass : C.grass2;
             poly(ctx, d, mix(col, 1, dark), mix(C.ground, 1, dark));
           } else {
-            // Land: ab und zu ein Baum oder ein Grüppchen, nicht direkt an der Straße
-            // Land rundum: Wald, Wiesen, Obstbäume, Hecken als ganze Kacheln
+            // Land rundum: Wald- und Wiesenkacheln, dazwischen einzelne Bäume verschiedener Arten
             const h = hash(i * 7919 + j * 104729);
             const wood = noise(i / 6, j / 6);
-            const kind = noise(i / 9 + 40, j / 9 + 17);
-            const nearCity = world.inside(i + 1, j) || world.inside(i, j + 1) || world.inside(i - 1, j) || world.inside(i, j - 1) || world.isRoad(i + 1, j) || world.isRoad(i, j + 1);
-            let name: string;
-            if (nearCity) name = h < 0.5 ? "natur_wiese" : h < 0.75 ? "natur_hecken" : "natur_obst";
-            else if (wood > 0.6) name = kind < 0.4 ? "natur_nadelwald" : kind < 0.7 ? "natur_laubwald" : "natur_mischwald";
-            else if (wood > 0.48) name = "natur_waldrand";
-            else name = h < 0.45 ? "natur_wiese" : h < 0.62 ? "natur_eiche" : h < 0.8 ? "natur_obst" : h < 0.9 ? "natur_hecken" : "natur_mischwald";
-            const sp = gfx ? sprite(name) : null;
-            if (sp && ready(sp)) {
-              const close = Math.abs(i - world.center[0]) + Math.abs(j - world.center[1]) < world.G * 0.9 + 4;
-              if (close) land.push([i, j, h, name]);
-              else tile(sp, i, j, dark, h < 0.5, 1.05);
+            const conifer = noise(i / 9 + 40, j / 9 + 17);
+            const nearCity = world.inside(i + 1, j) || world.inside(i, j + 1) || world.inside(i - 1, j) || world.inside(i, j - 1) || world.isRoad(i + 1, j) || world.isRoad(i, j + 1) || world.isRoad(i - 1, j) || world.isRoad(i, j - 1);
+            let name: string | null = null;
+            let trees = 0;
+            if (nearCity) {
+              if (h < 0.25) name = h < 0.12 ? "natur_hecken" : "natur_obst";
+              else trees = h < 0.7 ? 1 : 2;
+            } else if (wood > 0.64) {
+              if (h < 0.45) name = conifer < 0.4 ? "natur_nadelwald" : conifer < 0.7 ? "natur_laubwald" : "natur_mischwald";
+              else trees = 3 + Math.floor(h * 10) % 2;
+            } else if (wood > 0.52) {
+              if (h < 0.25) name = "natur_waldrand";
+              else trees = 2;
+            } else {
+              if (h < 0.1) name = h < 0.03 ? "natur_eiche" : h < 0.06 ? "natur_obst" : "natur_hecken";
+              else trees = h < 0.5 ? 1 : h < 0.75 ? 2 : h < 0.85 ? 3 : 0;
             }
+            if (name) {
+              const sp = gfx ? sprite(name) : null;
+              if (sp && ready(sp)) land.push([i, j, h, name]);
+            } else if (trees) land.push([i, j, h, "baeume:" + trees + ":" + conifer.toFixed(3)]);
           }
         }
 
@@ -966,6 +983,17 @@ export function LiveCity({
         items.push({
           d: i + j + 0.9,
           f: () => {
+            if (name.startsWith("baeume:")) {
+              const [, n, cf] = name.split(":");
+              const r = rng(h + 0.31);
+              const con = Number(cf);
+              for (let k = 0; k < Number(n); k++) {
+                // Nadelbäume, wo der Wald dunkel ist, sonst Laubbäume
+                const pool = r() < con ? CONIFERS : LEAFY;
+                single(pool[Math.floor(r() * pool.length)], i + 0.2 + r() * 0.6, j + 0.2 + r() * 0.6, 0.4 + r() * 0.2, r() < 0.5);
+              }
+              return;
+            }
             const sp = sprite(name);
             if (ready(sp)) tile(sp!, i, j, dark, h < 0.5, 1.05);
           },
