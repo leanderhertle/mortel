@@ -320,6 +320,17 @@ function buildWorld(data: CityInput, perStone: number): World {
 const PARKS = ["park_teich", "park_brunnen", "park_pavillon", "park_spielplatz", "park_cafe", "park_wiese", "park_sport", "park_tor"];
 const CONIFERS = ["wbaum1", "wbaum3", "wbaum7", "wbaum9", "wbaum11", "wbaum15"];
 const LEAFY = ["wbaum0", "wbaum2", "wbaum4", "wbaum5", "wbaum6", "wbaum8", "wbaum10", "wbaum12", "wbaum13", "wbaum14"];
+const FLOWERS = ["blume_loewenzahn", "blume_margerite", "blume_mohn", "blume_lupine", "blume_bunt", "blume_graeser", "blume_huegel", "blume_kornblume"];
+const CROPS: [string, number][] = [
+  ["acker_weizen", 0.3],
+  ["acker_gepfluegt", 0.42],
+  ["acker_saat", 0.52],
+  ["acker_keimling", 0.62],
+  ["acker_kohl", 0.72],
+  ["acker_kuerbis", 0.8],
+  ["acker_beeren", 0.9],
+  ["acker_wein", 1.01],
+];
 const NATURE = ["natur_laubwald", "natur_wiese", "natur_nadelwald", "natur_mischwald", "natur_eiche", "natur_obst", "natur_hecken", "natur_waldrand"];
 
 /* ---------------- Farben ---------------- */
@@ -675,7 +686,7 @@ export function LiveCity({
     const patrols = world.policeScore > 0 ? 1 : 0;
     for (let k = 0; k < patrols; k++) movers.push(drv("policecar", "#3d6db0", 0.4));
     // Bilder vorladen
-    for (const n of ["strasse_gerade", "strasse2_gerade", "strasse2_kreuzung", "strasse2_tkreuzung", "strasse2_kurve", ...PARKS, ...NATURE, ...CONIFERS, ...LEAFY, "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
+    for (const n of ["strasse_gerade", "strasse2_gerade", "strasse2_kreuzung", "strasse2_tkreuzung", "strasse2_kurve", ...PARKS, ...NATURE, ...CONIFERS, ...LEAFY, ...FLOWERS, ...CROPS.map((c) => c[0]), "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
     for (const m of movers) if (m.sp) sprite(m.sp);
     for (const n of ["polizeiauto", "heli", "feuerwehrauto"]) sprite(n, false);
     for (const l of world.lots) if (l.line) sprite(l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`);
@@ -849,6 +860,11 @@ export function LiveCity({
       const [x, y] = P(fi, fj);
       blit(sp!, x, y, (sp!.m.w * k) / 2, sp!.m.h * k * 0.96, sp!.m.w * k, sp!.m.h * k, curDark, flip);
     };
+    /** liegt Stadt (oder Straße in der Stadt) im Umkreis von r Kacheln? */
+    const cityWithin = (i: number, j: number, r: number) => {
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (world.inside(i + a, j + b)) return true;
+      return false;
+    };
     /** weiches Rauschen für Waldstücke */
     const noise = (x: number, y: number) => {
       const xi = Math.floor(x);
@@ -939,22 +955,32 @@ export function LiveCity({
             const nearCity = world.inside(i + 1, j) || world.inside(i, j + 1) || world.inside(i - 1, j) || world.inside(i, j - 1) || world.isRoad(i + 1, j) || world.isRoad(i, j + 1) || world.isRoad(i - 1, j) || world.isRoad(i, j - 1);
             let name: string | null = null;
             let trees = 0;
+            let flipT = h < 0.5;
+            const farm = noise(i / 8 + 90, j / 8 + 33);
+            const bloom = FLOWERS[Math.floor(noise(i / 5 + 7, j / 5 + 3) * 2.2 * FLOWERS.length) % FLOWERS.length];
             if (nearCity) {
-              if (h < 0.25) name = h < 0.12 ? "natur_hecken" : "natur_obst";
-              else trees = h < 0.7 ? 1 : 2;
+              if (h < 0.3) name = bloom;
+              else if (h < 0.42) name = h < 0.36 ? "natur_hecken" : "natur_obst";
+              else trees = h < 0.7 ? 1 : 0;
             } else if (wood > 0.64) {
               if (h < 0.45) name = conifer < 0.4 ? "natur_nadelwald" : conifer < 0.7 ? "natur_laubwald" : "natur_mischwald";
-              else trees = 3 + Math.floor(h * 10) % 2;
-            } else if (wood > 0.52) {
+              else trees = 3 + (Math.floor(h * 10) % 2);
+            } else if (wood > 0.54) {
               if (h < 0.25) name = "natur_waldrand";
               else trees = 2;
+            } else if (farm > 0.56 && !cityWithin(i, j, 3)) {
+              // Äcker: immer ein paar Kacheln am Stück mit derselben Frucht
+              const plot = hash(Math.floor(i / 3) * 131 + Math.floor(j / 2) * 71 + 5);
+              name = CROPS.find((c) => plot < c[1])![0];
+              flipT = hash(Math.floor(i / 3) * 17 + Math.floor(j / 2) * 29) < 0.5;
             } else {
-              if (h < 0.1) name = h < 0.03 ? "natur_eiche" : h < 0.06 ? "natur_obst" : "natur_hecken";
-              else trees = h < 0.5 ? 1 : h < 0.75 ? 2 : h < 0.85 ? 3 : 0;
+              if (h < 0.38) name = bloom;
+              else if (h < 0.44) name = h < 0.41 ? "natur_eiche" : "natur_obst";
+              else trees = h < 0.62 ? 1 : h < 0.68 ? 2 : 0;
             }
             if (name) {
               const sp = gfx ? sprite(name) : null;
-              if (sp && ready(sp)) land.push([i, j, h, name]);
+              if (sp && ready(sp)) land.push([i, j, flipT ? 0.25 : 0.75, name]);
             } else if (trees) land.push([i, j, h, "baeume:" + trees + ":" + conifer.toFixed(3)]);
           }
         }
