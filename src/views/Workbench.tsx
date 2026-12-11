@@ -606,7 +606,7 @@ export function Workbench() {
           <button onClick={() => zoomAt(box.current!.getBoundingClientRect().left + box.current!.clientWidth / 2, box.current!.getBoundingClientRect().top + box.current!.clientHeight / 2, 1 / 1.2)} className="grid h-7 w-7 place-items-center rounded-md hover:bg-press" aria-label="Verkleinern">
             <Minus size={14} />
           </button>
-          <span className="w-11 text-center tabular-nums">{Math.round(view.k * 100)} %</span>
+          <span className="w-12 whitespace-nowrap text-center tabular-nums">{Math.round(view.k * 100)} %</span>
           <button onClick={() => zoomAt(box.current!.getBoundingClientRect().left + box.current!.clientWidth / 2, box.current!.getBoundingClientRect().top + box.current!.clientHeight / 2, 1.2)} className="grid h-7 w-7 place-items-center rounded-md hover:bg-press" aria-label="Vergrößern">
             <Plus size={14} />
           </button>

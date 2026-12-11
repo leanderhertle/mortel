@@ -7,6 +7,7 @@ import { deleteKey, generate, hasKey, listModels, setKey } from "@/lib/ai";
 import { processQueue } from "@/lib/aiQueue";
 import { useNav, type SettingsSection } from "@/lib/nav";
 import { exportAll } from "@/lib/repo";
+import { resetMortel } from "@/lib/reset";
 import { claudeConnect, claudeSessions, claudeStatus, undoClaudeSession, type ClaudeSession, type ClaudeStatus } from "@/lib/claudeLink";
 import { fmtWhen } from "@/lib/dates";
 import { useQuery } from "@/lib/store";
@@ -498,6 +499,7 @@ function Data() {
           Sichern
         </Button>
       </Row>
+      <ResetRow />
       <Row title="Vergangenes nachtragen" sub="Aus dem Kopf (Gemini sortiert) oder aus dem Salesforce Audit Trail">
         <Button
           size="sm"
@@ -730,5 +732,57 @@ function ClaudeLink() {
         ))
       )}
     </>
+  );
+}
+
+function ResetRow() {
+  const [ask, setAsk] = useState(false);
+  const [keep, setKeep] = useState(true);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="border-b border-line py-3.5">
+      <div className="flex items-center justify-between gap-6">
+        <div className="min-w-0">
+          <b className="font-medium">Mortel zurücksetzen</b>
+          <small className="block text-[0.84rem] text-dim">Alle Themen, Aufgaben, Notizen, Wissen und der Tagesplan sind danach weg. Einstellungen bleiben. Vorher wird automatisch gesichert.</small>
+        </div>
+        {!ask && (
+          <Button size="sm" variant="ghost" onClick={() => setAsk(true)}>
+            Zurücksetzen …
+          </Button>
+        )}
+      </div>
+      {ask && (
+        <div className="mt-3 flex items-center justify-between gap-4 rounded-lg bg-[#3a2622] px-3.5 py-2.5">
+          <label className="flex items-center gap-2 text-[0.9rem]">
+            <Switch checked={keep} onChange={setKeep} label="Stränge behalten" /> Meine Stränge behalten
+          </label>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setAsk(false)}>
+              Abbrechen
+            </Button>
+            <Button
+              size="sm"
+              className="!bg-[#c42b1c] !text-white"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const f = await resetMortel(keep);
+                  toast("Mortel ist zurückgesetzt", { description: f ? `Sicherung: ${f}` : undefined, duration: 10000 });
+                  setAsk(false);
+                } catch (e) {
+                  toast.error("Zurücksetzen ging nicht", { description: String(e) });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? "Setze zurück …" : "Ja, alles löschen"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

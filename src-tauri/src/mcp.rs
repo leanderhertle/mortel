@@ -107,7 +107,8 @@ pub fn serve() {
 const INSTRUCTIONS: &str = "Mortel ist Leanders persönliche Aufgaben- und Doku-App (Salesforce-Admin). \
 Aufbau: oben seine Stränge (legt nur er an), darunter Äste, an den Ästen hängen Themen, in den Themen Punkte (Aufgaben) und Doku-Notizen. \
 Lies zuerst mortel_uebersicht. Ein Handoff bzw. Arbeitsstrang wird genau ein Thema. Trag mit mortel_thema_eintragen ein Thema samt allen Punkten in einem Aufruf ein. \
-Erledigte Punkte mit realistischem Aufwand in Stunden eintragen (zählt für seinen Werkbericht). Kürzel wie AE2 ins Feld kuerzel. Deutsch, kurz und klar.";
+Erledigte Punkte mit realistischem Aufwand in Stunden eintragen (zählt für seinen Werkbericht). Kürzel wie AE2 ins Feld kuerzel. \
+Offene Fragen und getroffene Entscheidungen gehören mit mortel_wissen in seinen Wissen-Bereich, nicht als Punkte ins Thema. Deutsch, kurz und klar.";
 
 fn tools() -> Value {
     let punkt = json!({
@@ -120,7 +121,8 @@ fn tools() -> Value {
             "frist": { "type": "string", "description": "YYYY-MM-DD" },
             "datum": { "type": "string", "description": "wann erledigt bzw. angelegt, YYYY-MM-DD" },
             "notiz": { "type": "string", "description": "Details" },
-            "erfolg": { "type": "boolean", "description": "großer Meilenstein" }
+            "erfolg": { "type": "boolean", "description": "großer Meilenstein" },
+            "angefragt_von": { "type": "string", "description": "Wer das wollte (Name oder Abteilung), falls bekannt" }
         },
         "required": ["titel"]
     });
@@ -170,7 +172,8 @@ fn tools() -> Value {
                     "frist": { "type": "string", "description": "YYYY-MM-DD, leer = keine" },
                     "titel": { "type": "string" },
                     "notiz": { "type": "string" },
-                    "thema": { "type": "string", "description": "Name oder id des neuen Themas" }
+                    "thema": { "type": "string", "description": "Name oder id des neuen Themas" },
+                    "angefragt_von": { "type": "string" }
                 },
                 "required": ["id"]
             }
@@ -184,6 +187,34 @@ fn tools() -> Value {
             "name": "mortel_ast_anlegen",
             "description": "Legt einen Ast-Pfad unter einem vorhandenen Strang an, z. B. 'Software › Salesforce › Rechte'.",
             "inputSchema": { "type": "object", "properties": { "pfad": { "type": "string" } }, "required": ["pfad"] }
+        },
+        {
+            "name": "mortel_ast_aendern",
+            "description": "Benennt einen Ast um und/oder hängt ihn unter einen anderen Ast. Stränge (oberste Ebene) kann nur Leander ändern.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ast": { "type": "string", "description": "id oder Pfad des Asts, z. B. 'Software › Salesforce › Deploy'" },
+                    "neuer_name": { "type": "string" },
+                    "neuer_pfad": { "type": "string", "description": "Ast, unter den er wandern soll (beginnt mit einem Strang)" }
+                },
+                "required": ["ast"]
+            }
+        },
+        {
+            "name": "mortel_wissen",
+            "description": "Legt Wissen an: eine offene Frage (ohne antwort) oder eine Entscheidung/Erkenntnis (mit antwort). Landet in Leanders Bereich 'Wissen'.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "frage": { "type": "string", "description": "Frage oder Stichwort, z. B. 'Wer bekommt Account-Engagement-Leads?'" },
+                    "antwort": { "type": "string", "description": "Entscheidung bzw. Antwort, falls schon bekannt" },
+                    "warum": { "type": "string", "description": "Hintergrund, warum das wichtig ist" },
+                    "thema": { "type": "string", "description": "Name oder id des Themas" },
+                    "kuerzel": { "type": "string", "description": "z. B. Q8" }
+                },
+                "required": ["frage"]
+            }
         },
         {
             "name": "mortel_notiz",
@@ -210,6 +241,8 @@ async fn call(c: &Ctx, name: &str, a: &Value) -> R<String> {
             let nid = ensure_path(c, s(a, "pfad").ok_or("pfad fehlt")?).await?;
             Ok(format!("Ast da: {} (id {nid})", path_of(c, nid).await?))
         }
+        "mortel_ast_aendern" => change_node(c, a).await,
+        "mortel_wissen" => add_knowledge(c, a).await,
         "mortel_notiz" => {
             let tid = match s(a, "thema") {
                 Some(t) => Some(find_topic(c, t).await?.ok_or("Thema nicht gefunden")?),
@@ -589,7 +622,7 @@ async fn upsert_topic(c: &Ctx, a: &Value) -> R<String> {
             };
             match ex {
                 Some(id) => {
-                    let before = snapshot(c, "tasks", id, &["done_at", "effort_hours", "due", "notes"]).await?;
+                    let before = snapshot(c, "tasks", id, &["done_at", "effort_hours", "due", "notes", "person_id"]).await?;
                     let was_done = !before.get("done_at").map(|v| v.is_null()).unwrap_or(true);
                     let mut changed = false;
                     if erledigt == Some(true) && !was_done {
@@ -613,6 +646,11 @@ async fn upsert_topic(c: &Ctx, a: &Value) -> R<String> {
                         sqlx::query("UPDATE tasks SET notes = $1 WHERE id = $2").bind(n).bind(id).execute(&c.pool).await.map_err(e)?;
                         changed = true;
                     }
+                    if let Some(n) = s(p, "angefragt_von") {
+                        let pid = person_id(c, n).await?;
+                        sqlx::query("UPDATE tasks SET person_id = $1 WHERE id = $2").bind(pid).bind(id).execute(&c.pool).await.map_err(e)?;
+                        changed = true;
+                    }
                     if changed {
                         log(c, "geaendert", "tasks", id, Some(before), &full).await;
                         upd += 1;
@@ -621,7 +659,11 @@ async fn upsert_topic(c: &Ctx, a: &Value) -> R<String> {
                 None => {
                     let created = if pdate.is_some() { at_sql(&pdate) } else { now(c).await };
                     let done_at = if erledigt == Some(true) { Some(created.clone()) } else { None };
-                    let id = sqlx::query("INSERT INTO tasks(title, notes, due, done_at, topic_id, is_win, effort_hours, created_at, source_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+                    let person = match s(p, "angefragt_von") {
+                        Some(n) => Some(person_id(c, n).await?),
+                        None => None,
+                    };
+                    let id = sqlx::query("INSERT INTO tasks(title, notes, due, done_at, topic_id, is_win, effort_hours, created_at, source_key, person_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
                         .bind(&full)
                         .bind(s(p, "notiz"))
                         .bind(day(p, "frist"))
@@ -631,6 +673,7 @@ async fn upsert_topic(c: &Ctx, a: &Value) -> R<String> {
                         .bind(hours)
                         .bind(&created)
                         .bind(format!("claude:{tid}:{}", code.map(|k| k.to_lowercase()).unwrap_or_else(|| full.to_lowercase())))
+                        .bind(person)
                         .execute(&c.pool)
                         .await
                         .map_err(e)?
@@ -653,7 +696,7 @@ async fn upsert_topic(c: &Ctx, a: &Value) -> R<String> {
 
 async fn update_task(c: &Ctx, a: &Value) -> R<String> {
     let id = a.get("id").and_then(|v| v.as_i64()).ok_or("id fehlt")?;
-    let before = snapshot(c, "tasks", id, &["title", "notes", "due", "done_at", "effort_hours", "topic_id"]).await.map_err(|_| format!("Punkt {id} nicht gefunden"))?;
+    let before = snapshot(c, "tasks", id, &["title", "notes", "due", "done_at", "effort_hours", "topic_id", "person_id"]).await.map_err(|_| format!("Punkt {id} nicht gefunden"))?;
     let mut parts = vec![];
     if let Some(d) = a.get("erledigt").and_then(|v| v.as_bool()) {
         if d {
@@ -685,12 +728,131 @@ async fn update_task(c: &Ctx, a: &Value) -> R<String> {
         sqlx::query("UPDATE tasks SET topic_id = $1 WHERE id = $2").bind(tid).bind(id).execute(&c.pool).await.map_err(e)?;
         parts.push("Thema");
     }
+    if let Some(n) = s(a, "angefragt_von") {
+        let pid = person_id(c, n).await?;
+        sqlx::query("UPDATE tasks SET person_id = $1 WHERE id = $2").bind(pid).bind(id).execute(&c.pool).await.map_err(e)?;
+        parts.push("Angefragt von");
+    }
     if parts.is_empty() {
         return Ok("Nichts geändert".into());
     }
     let title = before.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
     log(c, "geaendert", "tasks", id, Some(before), &title).await;
     Ok(format!("Punkt {id} geändert: {}", parts.join(", ")))
+}
+
+async fn person_id(c: &Ctx, name: &str) -> R<i64> {
+    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM people WHERE name = $1 COLLATE NOCASE").bind(name).fetch_optional(&c.pool).await.map_err(e)? {
+        return Ok(id);
+    }
+    let ts = now(c).await;
+    let id = sqlx::query("INSERT INTO people(name, created_at) VALUES ($1, $2)").bind(name).bind(ts).execute(&c.pool).await.map_err(e)?.last_insert_rowid();
+    log(c, "neu", "people", id, None, &format!("Person {name}")).await;
+    Ok(id)
+}
+
+/// Ast per id oder Pfad finden
+async fn find_node(c: &Ctx, x: &str) -> R<i64> {
+    if let Ok(id) = x.parse::<i64>() {
+        if sqlx::query_scalar::<_, i64>("SELECT id FROM nodes WHERE id = $1").bind(id).fetch_optional(&c.pool).await.map_err(e)?.is_some() {
+            return Ok(id);
+        }
+    }
+    let parts: Vec<String> = x.split(['›', '>', '/']).map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    let mut cur: Option<i64> = None;
+    for p in &parts {
+        let id: Option<i64> = match cur {
+            None => sqlx::query_scalar("SELECT id FROM nodes WHERE parent_id IS NULL AND lower(name) = lower($1)").bind(p).fetch_optional(&c.pool).await.map_err(e)?,
+            Some(pid) => sqlx::query_scalar("SELECT id FROM nodes WHERE parent_id = $1 AND lower(name) = lower($2)").bind(pid).bind(p).fetch_optional(&c.pool).await.map_err(e)?,
+        };
+        cur = Some(id.ok_or_else(|| format!("Ast '{p}' in '{x}' nicht gefunden"))?);
+    }
+    cur.ok_or_else(|| "Ast nicht gefunden".to_string())
+}
+
+/// topics.area (Pfad als Text) nach Änderungen am Baum nachziehen
+async fn sync_areas(c: &Ctx) -> R<()> {
+    let rows = sqlx::query("SELECT id, node_id FROM topics WHERE node_id IS NOT NULL").fetch_all(&c.pool).await.map_err(e)?;
+    for r in rows {
+        let p = path_of(c, get_i(&r, "node_id")).await?;
+        sqlx::query("UPDATE topics SET area = $1 WHERE id = $2 AND coalesce(area, '') <> $1").bind(p).bind(get_i(&r, "id")).execute(&c.pool).await.map_err(e)?;
+    }
+    Ok(())
+}
+
+async fn change_node(c: &Ctx, a: &Value) -> R<String> {
+    let id = find_node(c, s(a, "ast").ok_or("ast fehlt")?).await?;
+    let before = snapshot(c, "nodes", id, &["name", "parent_id", "dx", "dy"]).await?;
+    if before.get("parent_id").map(|v| v.is_null()).unwrap_or(true) {
+        return Err("Das ist ein Strang. Stränge ändert nur Leander.".into());
+    }
+    let mut parts = vec![];
+    if let Some(n) = s(a, "neuer_name") {
+        sqlx::query("UPDATE nodes SET name = $1 WHERE id = $2").bind(n).bind(id).execute(&c.pool).await.map_err(e)?;
+        parts.push("umbenannt");
+    }
+    if let Some(p) = s(a, "neuer_pfad") {
+        let parent = ensure_path(c, p).await?;
+        // nicht unter sich selbst hängen
+        let mut x = Some(parent);
+        while let Some(cur) = x {
+            if cur == id {
+                return Err("Ein Ast kann nicht unter sich selbst hängen.".into());
+            }
+            x = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM nodes WHERE id = $1").bind(cur).fetch_optional(&c.pool).await.map_err(e)?.flatten();
+        }
+        sqlx::query("UPDATE nodes SET parent_id = $1, dx = 0, dy = 0 WHERE id = $2").bind(parent).bind(id).execute(&c.pool).await.map_err(e)?;
+        parts.push("verschoben");
+    }
+    if parts.is_empty() {
+        return Ok("Nichts geändert".into());
+    }
+    log(c, "geaendert", "nodes", id, Some(before), "Ast geändert").await;
+    sync_areas(c).await?;
+    Ok(format!("Ast {} jetzt: {}", parts.join(" und "), path_of(c, id).await?))
+}
+
+async fn add_knowledge(c: &Ctx, a: &Value) -> R<String> {
+    let q = s(a, "frage").ok_or("frage fehlt")?;
+    let q = match s(a, "kuerzel") {
+        Some(k) if !q.starts_with(k) => format!("{k}: {q}"),
+        _ => q.to_string(),
+    };
+    let tid = match s(a, "thema") {
+        Some(t) => find_topic(c, t).await?,
+        None => None,
+    };
+    let ex: Option<i64> = sqlx::query_scalar("SELECT id FROM knowledge WHERE lower(question) = lower($1)").bind(&q).fetch_optional(&c.pool).await.map_err(e)?;
+    let answer = s(a, "antwort");
+    let ts = now(c).await;
+    if let Some(id) = ex {
+        if let Some(ans) = answer {
+            let before = snapshot(c, "knowledge", id, &["answer", "status", "answered_at"]).await?;
+            sqlx::query("UPDATE knowledge SET answer = $1, status = 'beantwortet', answered_at = $2 WHERE id = $3").bind(ans).bind(&ts).bind(id).execute(&c.pool).await.map_err(e)?;
+            log(c, "geaendert", "knowledge", id, Some(before), &q).await;
+            return Ok(format!("Wissen {id} beantwortet"));
+        }
+        return Ok(format!("Gibt es schon (Wissen {id})"));
+    }
+    let area = match tid {
+        Some(t) => sqlx::query_scalar::<_, Option<String>>("SELECT area FROM topics WHERE id = $1").bind(t).fetch_optional(&c.pool).await.map_err(e)?.flatten(),
+        None => None,
+    };
+    let id = sqlx::query("INSERT INTO knowledge(question, answer, why, area, topic_id, status, source, created_at, answered_at) VALUES ($1,$2,$3,$4,$5,$6,'claude',$7,$8)")
+        .bind(&q)
+        .bind(answer)
+        .bind(s(a, "warum"))
+        .bind(area)
+        .bind(tid)
+        .bind(if answer.is_some() { "beantwortet" } else { "offen" })
+        .bind(&ts)
+        .bind(if answer.is_some() { Some(ts.clone()) } else { None })
+        .execute(&c.pool)
+        .await
+        .map_err(e)?
+        .last_insert_rowid();
+    log(c, "neu", "knowledge", id, None, &q).await;
+    Ok(format!("Wissen {id} angelegt ({})", if answer.is_some() { "Entscheidung" } else { "offene Frage" }))
 }
 
 /* ---------- Claude Desktop einrichten ---------- */

@@ -809,7 +809,7 @@ export const nodes = {
 };
 
 /** topics.area folgt dem Platz im Baum, damit Suche und KI-Prompts weiter stimmen */
-async function syncAreas() {
+export async function syncAreas() {
   const all = await nodes.list();
   const ts = await q<{ id: number; node_id: number | null; area: string | null }>("SELECT id, node_id, area FROM topics WHERE node_id IS NOT NULL");
   for (const t of ts) {

@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { db } from "./db";
+import { syncAreas } from "./repo";
 import { changed } from "./store";
 import { isTauri } from "./utils";
 
@@ -58,7 +59,7 @@ export async function claudeSessions(): Promise<ClaudeSession[]> {
   );
 }
 
-const TABLES = new Set(["topics", "tasks", "entries", "nodes"]);
+const TABLES = new Set(["topics", "tasks", "entries", "nodes", "knowledge", "people"]);
 const COL = /^[a-z_]+$/;
 const DEL = "DELETE";
 
@@ -91,6 +92,7 @@ export async function undoClaudeSession(session: string) {
     }
     await d.execute("UPDATE claude_log SET undone = 1 WHERE id = $1", [r.id]);
   }
+  await syncAreas();
   changed();
   return rows.length;
 }

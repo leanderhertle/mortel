@@ -1,6 +1,16 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.12.0",
+    date: "2026-12-11",
+    items: [
+      "Claude-Verbindung: Claude Desktop kann direkt in Mortel lesen und eintragen. Einrichten unter Einstellungen → Claude-Verbindung, danach Claude Desktop einmal neu starten.",
+      "Claude legt Themen mit Doku und Punkten an, hakt Erledigtes mit Stunden ab, ordnet Äste unter deinen Strängen, trägt offene Fragen und Entscheidungen ins Wissen und merkt sich, wer etwas angefragt hat. Löschen und Stränge anlegen kann Claude nicht.",
+      "Oben rechts siehst du, wenn Claude gerade in Mortel arbeitet. Jede Sitzung von Claude lässt sich in den Einstellungen mit einem Klick rückgängig machen.",
+      "Einstellungen → Daten: „Mortel zurücksetzen“ für einen sauberen Neuanfang. Vorher wird gesichert, deine Stränge können bleiben.",
+    ],
+  },
+  {
     version: "0.11.0",
     date: "2026-12-11",
     items: [
