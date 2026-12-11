@@ -1071,7 +1071,9 @@ export function LiveCity({
               ctx.fill();
               const k = (0.5 * TW) / hs!.m.w;
               const bob = alt > 0 ? Math.sin(t * 2) * 1.5 : 0;
+              ctx.filter = dark > 0.05 ? `brightness(${1 - dark * 0.55}) saturate(${1 - dark * 0.3})` : "none";
               blit(hs!, gx, gy - alt + bob, (hs!.m.w * k) / 2, hs!.m.h * k * (alt > 0 ? 0.5 : 0.9), hs!.m.w * k, hs!.m.h * k, dark * 0.5, vx > 0);
+              ctx.filter = "none";
             },
           });
         }
