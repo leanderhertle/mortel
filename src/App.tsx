@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { watchClaude } from "@/lib/claudeLink";
 import { toast, Toaster } from "sonner";
 import { CHANGELOG } from "./changelog";
 import { CaptureBox } from "./components/CaptureBox";
@@ -60,6 +61,20 @@ function Shell() {
         set("last_seen_version", v);
       }
     })();
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Claude-Verbindung: Änderungen von Claude sofort zeigen
+  useEffect(() => {
+    if (!ready) return;
+    let lastToast = 0;
+    return watchClaude(() => {
+      if (Date.now() - lastToast < 60_000) return;
+      lastToast = Date.now();
+      toast("Claude trägt gerade in Mortel ein", {
+        description: "Rückgängig machen kannst du das unter Einstellungen → Claude-Verbindung.",
+        action: { label: "Ansehen", onClick: () => nav.openSettings("claude") },
+      });
+    });
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Regelmäßig: Benachrichtigungen jede Minute, fehlgeschlagene KI alle 10 Minuten

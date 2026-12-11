@@ -7,17 +7,11 @@ import { deleteKey, generate, hasKey, listModels, setKey } from "@/lib/ai";
 import { processQueue } from "@/lib/aiQueue";
 import { useNav, type SettingsSection } from "@/lib/nav";
 import { exportAll } from "@/lib/repo";
+import { claudeConnect, claudeSessions, claudeStatus, undoClaudeSession, type ClaudeSession, type ClaudeStatus } from "@/lib/claudeLink";
+import { fmtWhen } from "@/lib/dates";
+import { useQuery } from "@/lib/store";
 import { ACCENTS, areasOf, on, useSettings, type SettingKey } from "@/lib/settings";
-import {
-  accelFromEvent,
-  appVersion,
-  backupNow,
-  checkForUpdate,
-  installUpdate,
-  prettyAccel,
-  registerCaptureShortcut,
-  setAutostart,
-} from "@/lib/system";
+import { accelFromEvent, appVersion, backupNow, checkForUpdate, installUpdate, prettyAccel, registerCaptureShortcut, setAutostart } from "@/lib/system";
 import { cn, isTauri } from "@/lib/utils";
 
 const SECTIONS: [SettingsSection, string][] = [
@@ -25,6 +19,7 @@ const SECTIONS: [SettingsSection, string][] = [
   ["allgemein", "Allgemein"],
   ["erfassen", "Erfassen & Tastenkürzel"],
   ["ki", "KI (Gemini)"],
+  ["claude", "Claude-Verbindung"],
   ["salesforce", "Salesforce"],
   ["werkbericht", "Werkbericht"],
   ["benachrichtigungen", "Benachrichtigungen"],
@@ -65,7 +60,11 @@ function Seg<V extends string>({ value, options, onChange }: { value: V; options
   return (
     <span className="flex rounded-lg bg-hover p-0.5">
       {options.map(([v, l]) => (
-        <button key={v} onClick={() => onChange(v)} className={cn("rounded-md px-2.5 py-1 text-[0.88rem]", value === v ? "bg-press text-ink" : "text-mute hover:text-ink")}>
+        <button
+          key={v}
+          onClick={() => onChange(v)}
+          className={cn("rounded-md px-2.5 py-1 text-[0.88rem]", value === v ? "bg-press text-ink" : "text-mute hover:text-ink")}
+        >
           {l}
         </button>
       ))}
@@ -77,11 +76,20 @@ export function SettingsDialog() {
   const nav = useNav();
   const sec = nav.settings ?? "aussehen";
   return (
-    <Dialog open={!!nav.settings} onOpenChange={(v) => !v && nav.openSettings(null)} title="Einstellungen" className="grid h-[min(600px,90vh)] w-[min(880px,94vw)] grid-cols-[230px_1fr] overflow-hidden">
+    <Dialog
+      open={!!nav.settings}
+      onOpenChange={(v) => !v && nav.openSettings(null)}
+      title="Einstellungen"
+      className="grid h-[min(600px,90vh)] w-[min(880px,94vw)] grid-cols-[230px_1fr] overflow-hidden"
+    >
       <nav className="flex flex-col gap-0.5 overflow-y-auto bg-side px-2.5 py-5">
         <div className="serif px-2.5 pb-3.5 text-[1.3rem] font-semibold">Einstellungen</div>
         {SECTIONS.map(([id, l]) => (
-          <button key={id} onClick={() => nav.openSettings(id)} className={cn("rounded-lg px-2.5 py-2 text-left", sec === id ? "bg-hover text-ink" : "text-mute hover:text-ink")}>
+          <button
+            key={id}
+            onClick={() => nav.openSettings(id)}
+            className={cn("rounded-lg px-2.5 py-2 text-left", sec === id ? "bg-hover text-ink" : "text-mute hover:text-ink")}
+          >
             {l}
           </button>
         ))}
@@ -92,6 +100,7 @@ export function SettingsDialog() {
         {sec === "allgemein" && <General />}
         {sec === "erfassen" && <Capture />}
         {sec === "ki" && <Ai />}
+        {sec === "claude" && <ClaudeLink />}
         {sec === "salesforce" && <Salesforce />}
         {sec === "werkbericht" && <Werk />}
         {sec === "benachrichtigungen" && <Notifications />}
@@ -122,7 +131,15 @@ function Look() {
       </Row>
       <Toggle k="playful" title="Verspielte Details" sub="Handschrift, Kringel, Klebezettel" />
       <Row title="Schriftgröße" sub="Für die ganze App">
-        <Seg value={s.font_size as "klein" | "normal" | "gross"} onChange={(v) => set("font_size", v)} options={[["klein", "Klein"], ["normal", "Normal"], ["gross", "Groß"]]} />
+        <Seg
+          value={s.font_size as "klein" | "normal" | "gross"}
+          onChange={(v) => set("font_size", v)}
+          options={[
+            ["klein", "Klein"],
+            ["normal", "Normal"],
+            ["gross", "Groß"],
+          ]}
+        />
       </Row>
       <Toggle k="remember_width" title="Breite der rechten Spalte merken" sub="Bleibt nach dem Neustart gleich" />
     </>
@@ -138,10 +155,19 @@ function General() {
       <Row title="Dein Name" sub="Für die Begrüßung">
         <Input value={s.name} onChange={(e) => set("name", e.target.value)} className="h-8 w-[200px]" />
       </Row>
-      <Toggle k="autostart" title="Mit Windows starten" sub="Mortel startet unsichtbar im Infobereich, damit das Tastenkürzel immer geht" after={(v) => setAutostart(v).catch((e) => toast.error(String(e)))} />
+      <Toggle
+        k="autostart"
+        title="Mit Windows starten"
+        sub="Mortel startet unsichtbar im Infobereich, damit das Tastenkürzel immer geht"
+        after={(v) => setAutostart(v).catch((e) => toast.error(String(e)))}
+      />
       <Toggle k="close_to_tray" title="Beim Schließen im Infobereich bleiben" sub="Das X versteckt Mortel nur. Beenden über das Symbol unten rechts." />
       <Row title="Liegt rum nach" sub="Ab wann ein angefangenes Thema als Klebezettel auf Heute erscheint">
-        <Select value={s.stale_days} onChange={(v) => set("stale_days", v)} options={["3", "5", "7", "10", "14"].map((d) => ({ value: d, label: d + " Tagen" }))} />
+        <Select
+          value={s.stale_days}
+          onChange={(v) => set("stale_days", v)}
+          options={["3", "5", "7", "10", "14"].map((d) => ({ value: d, label: d + " Tagen" }))}
+        />
       </Row>
       <div className="border-b border-line py-3.5">
         <b className="font-medium">Bereiche</b>
@@ -150,7 +176,11 @@ function General() {
           {areas.map((a) => (
             <span key={a} className="flex items-center gap-1 rounded-full bg-hover py-1 pl-3 pr-1.5 text-[0.88rem]">
               {a}
-              <button onClick={() => set("areas", JSON.stringify(areas.filter((x) => x !== a)))} className="rounded-full p-0.5 text-dim hover:text-ink" aria-label={a + " entfernen"}>
+              <button
+                onClick={() => set("areas", JSON.stringify(areas.filter((x) => x !== a)))}
+                className="rounded-full p-0.5 text-dim hover:text-ink"
+                aria-label={a + " entfernen"}
+              >
                 <X size={13} />
               </button>
             </span>
@@ -215,7 +245,13 @@ function Capture() {
           )
         }
       >
-        <button onClick={() => setRec(true)} className={cn("flex min-w-[150px] items-center justify-center gap-1 rounded-lg border px-3 py-1.5", rec ? "border-acc text-acc" : "border-line hover:bg-hover")}>
+        <button
+          onClick={() => setRec(true)}
+          className={cn(
+            "flex min-w-[150px] items-center justify-center gap-1 rounded-lg border px-3 py-1.5",
+            rec ? "border-acc text-acc" : "border-line hover:bg-hover",
+          )}
+        >
           {rec ? "Tasten drücken …" : prettyAccel(s.capture_shortcut).map((p) => <Kbd key={p}>{p}</Kbd>)}
         </button>
       </Row>
@@ -251,7 +287,10 @@ function Ai() {
     refresh();
   }, []);
   useEffect(() => {
-    if (key) listModels().then(setModels).catch(() => setModels([]));
+    if (key)
+      listModels()
+        .then(setModels)
+        .catch(() => setModels([]));
   }, [key]);
 
   if (!isTauri()) return <p className="text-mute">In der Vorschau nicht verfügbar.</p>;
@@ -259,7 +298,8 @@ function Ai() {
   return (
     <>
       <p className="mb-2 text-[0.92rem] text-mute">
-        Gemini sortiert deine Notizen in Themen und erkennt Aufgaben und Fristen. Es wird nur der Text der Notiz und die Liste deiner Themennamen geschickt. Ohne Schlüssel funktioniert Mortel trotzdem, du sortierst dann selbst.
+        Gemini sortiert deine Notizen in Themen und erkennt Aufgaben und Fristen. Es wird nur der Text der Notiz und die Liste deiner Themennamen geschickt.
+        Ohne Schlüssel funktioniert Mortel trotzdem, du sortierst dann selbst.
       </p>
       <Toggle k="ai_enabled" title="KI verwenden" />
       <Row
@@ -347,7 +387,10 @@ function Salesforce() {
       <Row title="Org-Adresse" sub="Für Links aus Mortel direkt ins Setup, z. B. https://firma.my.salesforce.com">
         <Input value={s.sf_org_url} onChange={(e) => set("sf_org_url", e.target.value)} placeholder="https://…my.salesforce.com" className="h-8 w-[280px]" />
       </Row>
-      <Row title="Setup Audit Trail importieren" sub="CSV aus Salesforce: jede Änderung wird ein Fenster in deiner Werkbericht-Stadt. Mehrfach importieren ist kein Problem.">
+      <Row
+        title="Setup Audit Trail importieren"
+        sub="CSV aus Salesforce: jede Änderung wird ein Fenster in deiner Werkbericht-Stadt. Mehrfach importieren ist kein Problem."
+      >
         <Button
           size="sm"
           onClick={() => {
@@ -367,10 +410,22 @@ function Werk() {
   return (
     <>
       <Row title="Seit wann machst du Salesforce?" sub="Ab hier zählt „Seit Start“">
-        <input type="date" value={s.werk_start} onChange={(e) => set("werk_start", e.target.value)} className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]" />
+        <input
+          type="date"
+          value={s.werk_start}
+          onChange={(e) => set("werk_start", e.target.value)}
+          className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]"
+        />
       </Row>
       <Row title="Stunden pro erledigter Sache" sub="Was ein Dienstleister grob pro erledigter Sache abrechnen würde">
-        <Input type="number" step="0.5" min="0.25" value={s.werk_hours_per_stone} onChange={(e) => set("werk_hours_per_stone", e.target.value)} className="h-8 w-[100px]" />
+        <Input
+          type="number"
+          step="0.5"
+          min="0.25"
+          value={s.werk_hours_per_stone}
+          onChange={(e) => set("werk_hours_per_stone", e.target.value)}
+          className="h-8 w-[100px]"
+        />
       </Row>
       <Row title="Tagessatz in €" sub="Typisch für Salesforce-Berater: 900 bis 1.400 €">
         <Input type="number" step="50" min="0" value={s.werk_day_rate} onChange={(e) => set("werk_day_rate", e.target.value)} className="h-8 w-[100px]" />
@@ -387,11 +442,21 @@ function Notifications() {
       <Toggle k="notify_due" title="Fällige Aufgaben" sub="15 Minuten vorher, wenn eine Uhrzeit eingetragen ist" />
       <Toggle k="notify_morning" title="Tagesstart" sub="Was heute fällig ist" />
       <Row title="Tagesstart um">
-        <input type="time" value={s.notify_morning_time} onChange={(e) => set("notify_morning_time", e.target.value)} className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]" />
+        <input
+          type="time"
+          value={s.notify_morning_time}
+          onChange={(e) => set("notify_morning_time", e.target.value)}
+          className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]"
+        />
       </Row>
       <Toggle k="notify_evening" title="Tagesabschluss" sub="Erinnert an den kurzen Rückblick" />
       <Row title="Tagesabschluss um">
-        <input type="time" value={s.notify_evening_time} onChange={(e) => set("notify_evening_time", e.target.value)} className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]" />
+        <input
+          type="time"
+          value={s.notify_evening_time}
+          onChange={(e) => set("notify_evening_time", e.target.value)}
+          className="rounded-md bg-side px-2 py-1 text-ink outline-none [color-scheme:dark]"
+        />
       </Row>
     </>
   );
@@ -449,7 +514,10 @@ function Data() {
           size="sm"
           onClick={async () => {
             const { save } = await import("@tauri-apps/plugin-dialog");
-            const path = await save({ defaultPath: `mortel-export-${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: "JSON", extensions: ["json"] }] });
+            const path = await save({
+              defaultPath: `mortel-export-${new Date().toISOString().slice(0, 10)}.json`,
+              filters: [{ name: "JSON", extensions: ["json"] }],
+            });
             if (!path) return;
             const { invoke } = await import("@tauri-apps/api/core");
             await invoke("write_text_file", { path, contents: JSON.stringify(await exportAll(), null, 2) });
@@ -498,13 +566,24 @@ function Updates() {
   return (
     <>
       <Toggle k="update_auto" title="Beim Start nach Updates suchen" sub="Mortel fragt, bevor etwas installiert wird" />
-      <Row title={`Installiert: Version ${v}`} sub={
-        state === "checking" ? "Suche …" :
-        state === "none" ? "Du hast die neueste Version." :
-        state === "found" ? `Version ${upd?.version} ist verfügbar.` :
-        state === "installing" ? `Wird installiert … ${pct ? pct + " %" : ""}` :
-        state === "error" ? <span className="text-warn">Konnte nicht prüfen: {err}</span> : "Updates kommen direkt von GitHub."
-      }>
+      <Row
+        title={`Installiert: Version ${v}`}
+        sub={
+          state === "checking" ? (
+            "Suche …"
+          ) : state === "none" ? (
+            "Du hast die neueste Version."
+          ) : state === "found" ? (
+            `Version ${upd?.version} ist verfügbar.`
+          ) : state === "installing" ? (
+            `Wird installiert … ${pct ? pct + " %" : ""}`
+          ) : state === "error" ? (
+            <span className="text-warn">Konnte nicht prüfen: {err}</span>
+          ) : (
+            "Updates kommen direkt von GitHub."
+          )
+        }
+      >
         {state === "found" && upd ? (
           <Button
             size="sm"
@@ -542,6 +621,114 @@ function Updates() {
         )}
       </Row>
       {state === "found" && upd?.body && <p className="mt-3 whitespace-pre-wrap text-[0.92rem] text-mute">{upd.body}</p>}
+    </>
+  );
+}
+
+function ClaudeLink() {
+  const [st, setSt] = useState<ClaudeStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { data: sessions = [] } = useQuery(() => claudeSessions(), []);
+  const refresh = () =>
+    claudeStatus()
+      .then(setSt)
+      .catch(() => setSt(null));
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function connect(remove = false) {
+    setBusy(true);
+    try {
+      await claudeConnect(remove);
+      await refresh();
+      toast(remove ? "Verbindung entfernt" : "Mortel ist in Claude Desktop eingetragen", {
+        description: "Beende Claude Desktop einmal ganz (auch unten rechts im Infobereich) und starte es neu.",
+        duration: 10000,
+      });
+    } catch (e) {
+      toast.error("Hat nicht geklappt", { description: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label = (x: ClaudeSession) =>
+    [x.topics && `${x.topics} Themen`, x.tasks && `${x.tasks} Punkte`, x.entries && `${x.entries} Notizen`, x.nodes && `${x.nodes} Äste`]
+      .filter(Boolean)
+      .join(", ") || `${x.n} Änderungen`;
+
+  return (
+    <>
+      <p className="mb-2 text-[0.92rem] text-mute">
+        Damit kann Claude Desktop auf diesem Rechner direkt in Mortel lesen und eintragen: Themen mit Doku, Punkte mit Aufwand, Äste unter deinen Strängen. Sag
+        Claude zum Beispiel: „Lies die Handoffs in meinem Salesforce-Ordner und trag sie ordentlich in Mortel ein.“ Claude kann nichts löschen und keine Stränge
+        anlegen.
+      </p>
+      {
+        <>
+          <Row
+            title="Claude Desktop"
+            sub={
+              !st ? (
+                "wird geprüft …"
+              ) : st.connected ? (
+                <span className="text-ok">Verbunden. Nach dem Eintragen Claude Desktop einmal neu starten.</span>
+              ) : st.installed ? (
+                "Gefunden, aber noch nicht verbunden"
+              ) : (
+                "Nicht gefunden. Ist Claude Desktop auf diesem Rechner installiert?"
+              )
+            }
+          >
+            {st?.connected ? (
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => connect(true)} disabled={busy}>
+                  Trennen
+                </Button>
+                <Button size="sm" onClick={() => connect(false)} disabled={busy}>
+                  Neu eintragen
+                </Button>
+              </div>
+            ) : (
+              <Button size="sm" variant="primary" onClick={() => connect(false)} disabled={busy || !st?.installed}>
+                Mit Claude Desktop verbinden
+              </Button>
+            )}
+          </Row>
+          {st && (
+            <details className="border-b border-line py-3 text-[0.88rem]">
+              <summary className="cursor-pointer text-mute hover:text-ink">Von Hand einrichten</summary>
+              <p className="mt-2 text-dim">In Claude Desktop: Einstellungen → Entwickler → Konfiguration bearbeiten, dann diesen Eintrag ergänzen:</p>
+              <pre className="selectable mt-2 overflow-x-auto rounded-lg bg-side p-3 text-[0.8rem]">{st.snippet}</pre>
+              {st.paths.length > 0 && <p className="mt-2 text-dim">Datei: {st.paths.join(" · ")}</p>}
+            </details>
+          )}
+        </>
+      }
+      <h3 className="serif mb-1 mt-6 text-[1.2rem] font-medium">Was Claude eingetragen hat</h3>
+      {sessions.length === 0 ? (
+        <p className="text-[0.92rem] text-dim">Noch nichts.</p>
+      ) : (
+        sessions.map((x) => (
+          <Row key={x.session} title={fmtWhen(x.first)} sub={label(x)}>
+            {x.undone ? (
+              <span className="text-[0.88rem] text-dim">rückgängig gemacht</span>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  const n = await undoClaudeSession(x.session);
+                  toast(`${n} Änderungen von Claude rückgängig gemacht`);
+                }}
+              >
+                Rückgängig
+              </Button>
+            )}
+          </Row>
+        ))
+      )}
     </>
   );
 }

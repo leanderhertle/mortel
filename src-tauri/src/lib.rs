@@ -1,4 +1,5 @@
 mod gemini;
+pub mod mcp;
 mod secrets;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,6 +59,12 @@ fn migrations() -> Vec<Migration> {
         version: 7,
         description: "workbench_positionen",
         sql: include_str!("../migrations/007_positions.sql"),
+        kind: MigrationKind::Up,
+    },
+    Migration {
+        version: 8,
+        description: "claude_verbindung",
+        sql: include_str!("../migrations/008_claude.sql"),
         kind: MigrationKind::Up,
     }]
 }
@@ -147,6 +154,12 @@ fn file_exists(path: String) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Kopie für die Claude-Verbindung aktuell halten, falls eingerichtet
+    std::thread::spawn(|| {
+        if mcp::claude_status().map(|s| s.connected).unwrap_or(false) {
+            let _ = mcp::refresh_mcp_copy();
+        }
+    });
     tauri::Builder::default()
         // Zweiter Start öffnet einfach das vorhandene Fenster
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -180,6 +193,8 @@ pub fn run() {
             secrets::secret_exists,
             secrets::secret_delete,
             gemini::gemini_generate,
+            mcp::claude_status,
+            mcp::claude_connect,
             gemini::gemini_models,
         ])
         .setup(|app| {
