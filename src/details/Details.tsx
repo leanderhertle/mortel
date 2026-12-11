@@ -122,7 +122,7 @@ function TopicDetail({ id }: { id: number }) {
 
   // Zeitleiste: Einträge und erledigte Aufgaben gemischt
   const timeline = [
-    ...es.map((e) => ({ at: e.created_at, key: "e" + e.id, node: <p className="serif selectable whitespace-pre-wrap text-[1.08rem] leading-[1.45]">{e.clean || e.original}</p>, onClick: () => nav.select({ kind: "entry", id: e.id }) })),
+    ...es.map((e) => ({ at: e.created_at, key: "e" + e.id, node: <EntryText text={e.clean || e.original} />, onClick: () => nav.select({ kind: "entry", id: e.id }) })),
     ...done.map((k) => ({ at: k.done_at!, key: "k" + k.id, node: <p className="text-mute"><Check size={14} className="mr-1.5 inline text-ok" />{k.title}</p>, onClick: () => nav.select({ kind: "task", id: k.id }) })),
     { at: t.created_at, key: "c", node: <p className="text-dim">Thema angelegt</p>, onClick: undefined },
   ].sort((a, b) => b.at.localeCompare(a.at));
@@ -213,13 +213,34 @@ function TopicDetail({ id }: { id: number }) {
       <CaptureBox topicId={id} placeholder="Notiz zu diesem Thema …" />
       <div className="ml-1 mt-5 border-l border-line pl-5">
         {timeline.map((it, i) => (
-          <div key={it.key} onClick={it.onClick} className={cn("relative mb-5 rounded-lg", it.onClick && "cursor-default hover:bg-hover/50")}>
+          <div key={it.key} onClick={it.onClick} className={cn("relative mb-5 min-w-0 rounded-lg [overflow-wrap:anywhere]", it.onClick && "cursor-default hover:bg-hover/50")}>
             <span className="absolute -left-[24.5px] top-[7px] h-[7px] w-[7px] rounded-full" style={{ background: i === 0 ? "var(--acc)" : "var(--color-dim)" }} />
             <small className="text-dim">{fmtWhen(it.at)}</small>
             {it.node}
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Eintrag im Verlauf: kurze als ruhige Serifenschrift, lange kleiner und eingeklappt */
+function EntryText({ text }: { text: string }) {
+  const [more, setMore] = useState(false);
+  const long = text.length > 280;
+  if (!long) return <p className="serif selectable whitespace-pre-wrap text-[1.05rem] leading-[1.45] [overflow-wrap:anywhere]">{text}</p>;
+  return (
+    <div>
+      <p className={cn("selectable whitespace-pre-wrap text-[0.93rem] leading-[1.55] text-ink/90 [overflow-wrap:anywhere]", !more && "line-clamp-5")}>{text}</p>
+      <button
+        onClick={(ev) => {
+          ev.stopPropagation();
+          setMore(!more);
+        }}
+        className="mt-0.5 text-[0.84rem] text-dim hover:text-ink"
+      >
+        {more ? "Weniger" : "Ganzen Eintrag zeigen"}
+      </button>
     </div>
   );
 }

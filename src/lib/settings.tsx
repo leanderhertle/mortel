@@ -13,6 +13,7 @@ export const DEFAULTS = {
   close_to_tray: "an",
   autostart: "aus",
   stale_days: "5",
+  bundesland: "",
   areas: JSON.stringify(["Salesforce", "Schnittstellen", "Anwender-Support", "Doku", "IT allgemein"]),
   capture_shortcut: "Alt+Space",
   ai_enabled: "an",

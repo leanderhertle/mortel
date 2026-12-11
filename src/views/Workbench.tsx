@@ -23,7 +23,6 @@ const GAP_X = 26;
 const LEAF_H = 30;
 const LEAF_GAP = 7;
 const LEAF_INDENT = 22;
-const R = 12; // Eckenradius der Linien
 
 type Box = { x: number; y: number; w: number; h: number };
 interface NodeItem extends Box {
@@ -70,15 +69,6 @@ const F_NODE = "500 14px 'Inter Variable', Inter, sans-serif";
 const F_SUB = "400 11.5px 'Inter Variable', Inter, sans-serif";
 const F_STRAND = "600 17px 'Source Serif 4 Variable', Georgia, serif";
 
-/** Gerade Linie mit runden Ecken: runter, quer, runter */
-function elbow(x1: number, y1: number, x2: number, y2: number, midY: number) {
-  if (Math.abs(x2 - x1) < 1) return `M${x1} ${y1} V${y2}`;
-  const r = Math.min(R, Math.abs(x2 - x1) / 2, (y2 - y1) / 2);
-  const s = Math.sign(x2 - x1);
-  return `M${x1} ${y1} V${midY - r} Q${x1} ${midY} ${x1 + s * r} ${midY} H${x2 - s * r} Q${x2} ${midY} ${x2} ${midY + r} V${y2}`;
-}
-
-/** Kästchen mit Lasche. t = 0 (zu) bis 1 (Lasche draußen). Die Lasche wächst mit flachen, weichen Flanken heraus. */
 function blobPath(w: number, h: number, t: number) {
   const r = 12;
   const cx = w / 2;
@@ -87,23 +77,18 @@ function blobPath(w: number, h: number, t: number) {
   return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + W} C${cx + W * 0.5} ${h} ${cx + W * 0.55} ${h + D} ${cx} ${h + D} C${cx - W * 0.55} ${h + D} ${cx - W * 0.5} ${h} ${cx - W} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
 }
 
-/** Verbindung von einem Kasten (Mitte unten) zu einem Kind (Mitte oben) */
+/** Verbindung von einem Kasten (Mitte unten) zu einem Kind (Mitte oben): weich geschwungen */
 function conn(x1: number, y1: number, x2: number, y2: number) {
-  if (y2 - y1 >= 2 * R + 6) return elbow(x1, y1, x2, y2, y1 + Math.min(GAP_Y / 2, (y2 - y1) / 2));
-  const k = Math.max(40, Math.abs(y2 - y1) / 2 + 30);
+  const k = Math.max(28, Math.abs(y2 - y1) * 0.55);
   return `M${x1} ${y1} C${x1} ${y1 + k} ${x2} ${y2 - k} ${x2} ${y2}`;
 }
 
-/** Verbindung von einem Kasten zu einem Thema (links in der Mitte) */
+/** Verbindung von einem Kasten zu einem Thema: geschwungen nach unten zur Kante links, dann weich hinein */
 function leafConn(x1: number, y1: number, lx: number, ly: number) {
-  const sx = lx - 14;
-  const midY = y1 + GAP_Y / 2;
-  if (ly - midY < 2 * R + 2 || Math.abs(sx - x1) < 2 * R) {
-    if (Math.abs(sx - x1) < 2 * R && ly - y1 > 2 * R) return `M${x1} ${y1} V${ly - R} Q${x1} ${ly} ${x1 + R} ${ly} H${lx}`;
-    return `M${x1} ${y1} C${x1} ${y1 + 50} ${lx - 50} ${ly} ${lx} ${ly}`;
-  }
-  const s1 = Math.sign(sx - x1);
-  return `M${x1} ${y1} V${midY - R} Q${x1} ${midY} ${x1 + s1 * R} ${midY} H${sx - s1 * R} Q${sx} ${midY} ${sx} ${midY + R} V${ly - R} Q${sx} ${ly} ${sx + R} ${ly} H${lx}`;
+  const sx = lx - 12;
+  const ey = Math.max(y1 + 8, ly - 12);
+  const k = (ey - y1) * 0.5;
+  return `M${x1} ${y1} C${x1} ${y1 + k} ${sx} ${ey - k} ${sx} ${ey} Q${sx} ${ly} ${sx + 12} ${ly} H${lx}`;
 }
 
 export type Preview = { kind: "node" | "topic"; ids: number[]; dx: number; dy: number } | null;

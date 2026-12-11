@@ -1,3 +1,4 @@
+import { STATES } from "@/lib/holidays";
 import { FolderOpen, KeyRound, Plus, RefreshCw, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -169,6 +170,9 @@ function General() {
           onChange={(v) => set("stale_days", v)}
           options={["3", "5", "7", "10", "14"].map((d) => ({ value: d, label: d + " Tagen" }))}
         />
+      </Row>
+      <Row title="Feiertage" sub="Welche Feiertage der Kalender unten links blau zeigt">
+        <Select value={s.bundesland} onChange={(v) => set("bundesland", v)} options={STATES.map(([value, label]) => ({ value, label }))} />
       </Row>
       <div className="border-b border-line py-3.5">
         <b className="font-medium">Bereiche</b>

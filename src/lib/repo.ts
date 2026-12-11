@@ -525,6 +525,17 @@ export async function activityByDay(from: string, to: string) {
   return Object.fromEntries(rows.map((r) => [r.day, Number(r.n)]));
 }
 
+/** Offene Aufgaben mit Frist im Zeitraum, je Tag */
+export async function dueByDay(from: string, to: string) {
+  const rows = await q<{ day: string; title: string }>(
+    "SELECT substr(due, 1, 10) AS day, title FROM tasks WHERE done_at IS NULL AND due IS NOT NULL AND substr(due, 1, 10) BETWEEN $1 AND $2 ORDER BY due, id",
+    [from, to],
+  );
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.day] ??= []).push(r.title);
+  return out;
+}
+
 export interface Stone {
   kind: "task" | "topic" | "help";
   id: number;

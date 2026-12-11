@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Kbd, Tip } from "@/components/ui";
 import { dayKey, de } from "@/lib/dates";
 import { useNav, type View } from "@/lib/nav";
-import { activityByDay, entries, knowledge, statusOf, tasks, topics } from "@/lib/repo";
+import { dueByDay, entries, knowledge, statusOf, tasks, topics } from "@/lib/repo";
+import { holidayName } from "@/lib/holidays";
+import { useSettings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -91,33 +93,35 @@ export function Sidebar() {
 
 function MiniCalendar() {
   const nav = useNav();
+  const { s: st } = useSettings();
   const [offset, setOffset] = useState(0);
   const month = addMonths(new Date(), offset);
   const from = startOfMonth(month);
   const to = endOfMonth(month);
-  const { data: act } = useQuery(() => activityByDay(dayKey(from), dayKey(to)), [offset]);
+  const { data: due } = useQuery(() => dueByDay(dayKey(from), dayKey(to)), [offset]);
   const lead = (getDay(from) + 6) % 7; // Montag zuerst
   const days = to.getDate();
   const today = dayKey();
-  const level = (n: number) => (n >= 8 ? 3 : n >= 4 ? 2 : n >= 1 ? 1 : 0);
-  const bg = ["", "color-mix(in srgb, var(--acc) 18%, #1f1e1d)", "color-mix(in srgb, var(--acc) 38%, #1f1e1d)", "color-mix(in srgb, var(--acc) 62%, #1f1e1d)"];
 
   return (
-    <div className="mt-2 border-t border-line px-1.5 pb-1 pt-3">
+    <div className="mt-2 border-t border-line px-1.5 pb-2 pt-3">
       <div className="flex items-center justify-between px-1 pb-1.5 text-dim">
-        <span className="font-hand text-[1.45rem] leading-none text-ink">{format(month, "MMMM", { locale: de })}</span>
+        <button onClick={() => setOffset(0)} title="Zu heute" className="font-hand text-[1.45rem] leading-none text-ink">
+          {format(month, "MMMM", { locale: de })}
+          {month.getFullYear() !== new Date().getFullYear() && <span className="ml-1 text-[1.1rem] text-dim">{month.getFullYear()}</span>}
+        </button>
         <span className="flex">
           <button onClick={() => setOffset(offset - 1)} className="rounded p-0.5 hover:text-ink" aria-label="Vormonat">
             <ChevronLeft size={15} />
           </button>
-          <button onClick={() => setOffset(Math.min(0, offset + 1))} className="rounded p-0.5 hover:text-ink disabled:opacity-30" disabled={offset >= 0} aria-label="Nächster Monat">
+          <button onClick={() => setOffset(offset + 1)} className="rounded p-0.5 hover:text-ink" aria-label="Nächster Monat">
             <ChevronRight size={15} />
           </button>
         </span>
       </div>
       <div className="grid grid-cols-7 gap-[3px] text-center text-[0.76rem]">
-        {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((d) => (
-          <b key={d} className="pb-0.5 font-medium text-dim">
+        {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((d, i) => (
+          <b key={d} className={cn("pb-0.5 font-medium", i >= 5 ? "text-dim/60" : "text-dim")}>
             {d}
           </b>
         ))}
@@ -127,30 +131,51 @@ function MiniCalendar() {
         {Array.from({ length: days }, (_, i) => {
           const d = new Date(month.getFullYear(), month.getMonth(), i + 1);
           const k = dayKey(d);
-          const n = act?.[k] ?? 0;
-          const lv = level(n);
+          const tasks = due?.[k] ?? [];
+          const weekend = d.getDay() === 0 || d.getDay() === 6;
+          const hol = holidayName(k, st.bundesland);
+          const isToday = k === today;
+          const late = tasks.length > 0 && k < today;
+          const tip = (
+            <div>
+              <div className="font-medium">{format(d, "EEEE, d. MMMM", { locale: de })}</div>
+              {hol && <div className="text-[#8fb3ea]">{hol}</div>}
+              {tasks.slice(0, 5).map((t, n) => (
+                <div key={n} className="truncate text-mute">
+                  · {t}
+                </div>
+              ))}
+              {tasks.length > 5 && <div className="text-dim">und {tasks.length - 5} weitere</div>}
+            </div>
+          );
           return (
-            <Tip key={k} text={n ? `${format(d, "EEEE, d. MMMM", { locale: de })}: ${n} Punkte` : format(d, "EEEE, d. MMMM", { locale: de })}>
+            <Tip key={k} text={tip}>
               <button
                 onClick={() => {
-                  nav.go("logbuch");
-                  nav.setLogDay(k);
+                  if (k > today) nav.go("aufgaben");
+                  else {
+                    nav.go("logbuch");
+                    nav.setLogDay(k);
+                  }
                 }}
                 className={cn(
-                  "rounded-md py-[3px] tabular-nums text-mute hover:outline hover:outline-1 hover:outline-line",
-                  lv >= 2 && "text-ink",
-                  k === today && "outline outline-[1.5px] outline-acc text-ink",
-                  k > today && "opacity-40",
+                  "relative rounded-md py-[3px] tabular-nums hover:bg-hover",
+                  weekend ? "text-dim/50" : "text-mute",
+                  hol && "bg-[#3a4b6a]/45 text-[#a9c4ee]",
+                  isToday && "bg-acc font-semibold text-[#1f1e1d] hover:bg-acc",
                 )}
-                style={{ background: bg[lv] }}
               >
                 {i + 1}
+                {tasks.length > 0 && (
+                  <span
+                    className={cn("absolute bottom-[1px] left-1/2 h-[3px] w-[3px] -translate-x-1/2 rounded-full", isToday ? "bg-[#1f1e1d]" : late ? "bg-acc" : "bg-ink/70")}
+                  />
+                )}
               </button>
             </Tip>
           );
         })}
       </div>
-      <div className="font-hand playful px-1 pt-1.5 text-[1.05rem] text-dim">mehr Farbe = mehr geschafft</div>
     </div>
   );
 }

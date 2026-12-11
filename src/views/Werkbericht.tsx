@@ -83,7 +83,7 @@ export function Werkbericht() {
   const label = period === "woche" ? "diese Woche" : period === "monat" ? `im ${format(new Date(), "MMMM", { locale: de })}` : `seit ${format(parse(from), "d. MMMM", { locale: de })}`;
 
   return (
-    <div className="relative mx-auto max-w-[900px] px-8 pb-16 pt-9">
+    <div className="relative mx-auto max-w-[1360px] px-8 pb-16 pt-9">
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
           <h1 className="serif text-[2.15rem] font-medium leading-[1.15]">
@@ -118,6 +118,7 @@ export function Werkbericht() {
           <LiveCity
             data={cd}
             perStone={per}
+            height={640}
             focusId={focus}
             onPick={(id) => nav.go("themen", { kind: "topic", id })}
           />
