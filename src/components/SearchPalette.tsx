@@ -64,7 +64,7 @@ export function SearchPalette() {
     if (!(await hasKey())) {
       setAnswer({
         q,
-        answer: "Zum Antworten braucht Mortel deinen Gemini-Schlüssel (Einstellungen → KI). Du kannst die Frage aber schon ins Wissen legen.",
+        answer: "Zum Antworten braucht Mortel deinen Claude-Schlüssel (Einstellungen → KI). Du kannst die Frage aber schon ins Wissen legen.",
         known: false,
         sources: [],
       });
@@ -74,7 +74,7 @@ export function SearchPalette() {
     try {
       setAnswer({ q, ...(await askMortel(q, s)) });
     } catch (e) {
-      toast.error("Gemini gerade nicht erreichbar", { description: String(e) });
+      toast.error("Claude gerade nicht erreichbar", { description: String(e) });
     } finally {
       setAsking(false);
     }

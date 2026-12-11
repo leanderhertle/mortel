@@ -1,6 +1,6 @@
 /**
  * Claude-Handoffs (Übergabe-Notizen) aus einer PDF einlesen.
- * Der Text wird in Teile geschnitten, Gemini macht pro Teil daraus Themen, erledigte Arbeit
+ * Der Text wird in Teile geschnitten, Claude macht pro Teil daraus Themen, erledigte Arbeit
  * (mit geschätztem Aufwand), offene Punkte und eine Doku-Zusammenfassung.
  */
 import { format } from "date-fns";
@@ -235,7 +235,7 @@ const DOC_SYSTEM = `Du liest EINE Übergabe-Notiz (Handoff), die Claude für Lea
 - is_win nur für wirklich große Meilensteine.
 Erfinde nichts.`;
 
-/** Ein Handoff mit Gemini: Name, Doku, erledigte Arbeit mit Aufwand. Die offenen Punkte kommen aus dem Text. */
+/** Ein Handoff mit Claude: Name, Doku, erledigte Arbeit mit Aufwand. Die offenen Punkte kommen aus dem Text. */
 export async function analyzeDoc(doc: HandoffDoc, points: HandoffPoint[], s: Settings): Promise<HandoffStrand> {
   const base = strandFromDoc(doc, points);
   const pieces = chunkPages(doc.text.split(/\n(?=\S)/), 24000);
@@ -289,7 +289,7 @@ export async function analyzeDoc(doc: HandoffDoc, points: HandoffPoint[], s: Set
     }
     items.push(it);
   }
-  // Zusätzliche offene Punkte von Gemini nur, wenn im Text selbst keine Liste gefunden wurde
+  // Zusätzliche offene Punkte von Claude nur, wenn im Text selbst keine Liste gefunden wurde
   if (!points.length) for (const it of extra) if (!items.some((x) => sameCode(x.code, it.code))) items.push(it);
   return { ...base, topic: name && name.length <= 70 ? name : base.topic, summary, items };
 }
@@ -355,7 +355,7 @@ export async function applyHandoffs(strands: HandoffStrand[], keep: (s: number, 
       ids.set(k, tid);
     }
     if (st.text || st.summary) {
-      // Ganzer Handoff als Doku am Thema (durchsuchbar), Gemini-Zusammenfassung als aufgeräumte Fassung
+      // Ganzer Handoff als Doku am Thema (durchsuchbar), Claude-Zusammenfassung als aufgeräumte Fassung
       const head = `Handoff ${st.topic}${st.code ? " (Strang " + st.code + ")" : ""}${st.date ? ", Stand " + st.date : ""}`;
       const r = await d.execute(
         "INSERT OR IGNORE INTO entries(original, clean, topic_id, source, ai_state, created_at, source_key) VALUES ($1,$2,$3,'handoff','uebernommen',$4,$5)",

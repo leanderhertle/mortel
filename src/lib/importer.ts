@@ -1,5 +1,5 @@
 /**
- * Vergangenes nachholen: Salesforce Setup Audit Trail (CSV) und freier Text, den Gemini sortiert.
+ * Vergangenes nachholen: Salesforce Setup Audit Trail (CSV) und freier Text, den Claude sortiert.
  * Importierte Datensätze tragen einen source_key, ein zweiter Import legt nichts doppelt an.
  */
 import { format } from "date-fns";

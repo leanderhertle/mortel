@@ -20,7 +20,7 @@ const SECTIONS: [SettingsSection, string][] = [
   ["aussehen", "Aussehen"],
   ["allgemein", "Allgemein"],
   ["erfassen", "Erfassen & Tastenkürzel"],
-  ["ki", "KI (Gemini)"],
+  ["ki", "KI (Claude)"],
   ["claude", "Claude-Verbindung"],
   ["salesforce", "Salesforce"],
   ["werkbericht", "Werkbericht"],
@@ -303,7 +303,7 @@ function Ai() {
   return (
     <>
       <p className="mb-2 text-[0.92rem] text-mute">
-        Gemini sortiert deine Notizen in Themen und erkennt Aufgaben und Fristen. Es wird nur der Text der Notiz und die Liste deiner Themennamen geschickt.
+        Claude sortiert deine Notizen in Themen und erkennt Aufgaben und Fristen. Es wird nur der Text der Notiz und die Liste deiner Themennamen an Anthropic geschickt.
         Ohne Schlüssel funktioniert Mortel trotzdem, du sortierst dann selbst.
       </p>
       <Toggle k="ai_enabled" title="KI verwenden" />
@@ -314,10 +314,11 @@ function Ai() {
             <span className="text-ok">Hinterlegt in der Windows-Anmeldeinformationsverwaltung</span>
           ) : (
             <>
-              Kostenlos holen auf{" "}
-              <a className="text-acc underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-                aistudio.google.com/apikey
-              </a>
+              Anlegen unter{" "}
+              <a className="text-acc underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">
+                platform.claude.com → API Keys
+              </a>{" "}
+              (kostet pro Nutzung, Guthaben dort aufladen)
             </>
           )
         }
@@ -335,7 +336,7 @@ function Ai() {
           </Button>
         ) : (
           <div className="flex gap-2">
-            <Input type="password" value={input} onChange={(e) => setInput(e.target.value)} placeholder="AIza…" className="h-8 w-[220px]" />
+            <Input type="password" value={input} onChange={(e) => setInput(e.target.value)} placeholder="sk-ant-…" className="h-8 w-[220px]" />
             <Button
               size="sm"
               variant="primary"
@@ -353,11 +354,11 @@ function Ai() {
           </div>
         )}
       </Row>
-      <Row title="Modell" sub="Flash ist schnell und günstig">
+      <Row title="Modell" sub="Opus ist am klügsten, Sonnet günstiger, Haiku am günstigsten">
         <div className="flex items-center gap-2">
-          <Input list="gemini-models" value={s.claude_model} onChange={(e) => set("claude_model", e.target.value)} className="h-8 w-[230px]" />
-          <datalist id="gemini-models">
-            {models.map((m) => (
+          <Input list="claude-models" value={s.claude_model} onChange={(e) => set("claude_model", e.target.value)} className="h-8 w-[230px]" />
+          <datalist id="claude-models">
+            {(models.length ? models : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]).map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
@@ -371,7 +372,7 @@ function Ai() {
             setTest("Teste …");
             try {
               const r = await generate(s.claude_model, "Antworte mit genau einem Wort.", "Sag Hallo auf Deutsch.");
-              setTest("✓ Gemini antwortet: " + r.trim().slice(0, 40));
+              setTest("✓ Claude antwortet: " + r.trim().slice(0, 40));
             } catch (e) {
               setTest("✗ " + String(e));
             }
@@ -504,7 +505,7 @@ function Data() {
         </Button>
       </Row>
       <ResetRow />
-      <Row title="Vergangenes nachtragen" sub="Aus dem Kopf (Gemini sortiert) oder aus dem Salesforce Audit Trail">
+      <Row title="Vergangenes nachtragen" sub="Aus dem Kopf (Claude sortiert) oder aus dem Salesforce Audit Trail">
         <Button
           size="sm"
           onClick={() => {

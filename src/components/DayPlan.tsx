@@ -10,7 +10,7 @@ import { useSettings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-/* Tagesplan als Zeitleiste. Gemini (oder ein einfacher Vorschlag ohne KI) legt Blöcke an,
+/* Tagesplan als Zeitleiste. Claude (oder ein einfacher Vorschlag ohne KI) legt Blöcke an,
  * Leander schiebt sie mit der Maus, zieht sie länger oder kürzer, hakt ab.
  * Rechte Spur "nebenher": Dinge, die von selbst laufen (Installation, Upload, Warten). */
 
@@ -88,7 +88,7 @@ export function DayPlan() {
       try {
         p = withKey ? await planDay(s, fixed) : await simplePlan(s, fixed);
       } catch (e) {
-        toast.error("Gemini gerade nicht erreichbar, ich mache einen einfachen Vorschlag", { description: String(e).slice(0, 120) });
+        toast.error("Claude gerade nicht erreichbar, ich mache einen einfachen Vorschlag", { description: String(e).slice(0, 120) });
         p = await simplePlan(s, fixed);
       }
       const before = blocks;

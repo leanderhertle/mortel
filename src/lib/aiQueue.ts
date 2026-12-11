@@ -1,4 +1,4 @@
-/** Arbeitet neue Einträge nacheinander mit Gemini ab (nur im Hauptfenster). */
+/** Arbeitet neue Einträge nacheinander mit Claude ab (nur im Hauptfenster). */
 import { toast } from "sonner";
 import { applySuggestion, hasKey, structure, undoApply } from "./ai";
 import { entries, loadSettings } from "./repo";
@@ -41,7 +41,7 @@ export async function processQueue() {
           await entries.update(e.id, { ai_state: "fehler", ai_suggestion: JSON.stringify({ error: msg }) });
           // Bei Netzwerk- oder Schlüsselproblemen nicht weiter versuchen
           if (/nicht erreichbar|401|403|Schlüssel/i.test(msg)) {
-            toast.error("Gemini gerade nicht erreichbar", { description: "Deine Notiz ist gespeichert. Ich versuche es später nochmal." });
+            toast.error("Claude gerade nicht erreichbar", { description: "Deine Notiz ist gespeichert. Ich versuche es später nochmal." });
             return;
           }
         }

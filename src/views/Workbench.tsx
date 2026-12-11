@@ -406,7 +406,7 @@ export function Workbench() {
   }
   async function sortAll() {
     if (!(await hasKey())) {
-      toast.error("Dafür braucht Mortel deinen Gemini-Schlüssel", { description: "Einstellungen → KI" });
+      toast.error("Dafür braucht Mortel deinen Claude-Schlüssel", { description: "Einstellungen → KI" });
       return;
     }
     setBusy(true);
@@ -593,12 +593,12 @@ export function Workbench() {
             placeholder="z. B. Software"
             className="h-8"
           />
-          <div className="mt-1.5 px-1 text-[0.8rem] text-dim">Enter legt den Strang an. Gemini legt keine eigenen Stränge an.</div>
+          <div className="mt-1.5 px-1 text-[0.8rem] text-dim">Enter legt den Strang an. Claude legt keine eigenen Stränge an.</div>
         </Popover>
         <span className="flex-1" />
         {strands.length > 0 && (
           <Button size="sm" variant="ghost" onClick={sortAll} disabled={busy}>
-            <Sparkles size={14} className="text-acc" /> {busy ? "Gemini sortiert …" : unplaced.length ? `${unplaced.length} mit Gemini einsortieren` : "Mit Gemini einsortieren"}
+            <Sparkles size={14} className="text-acc" /> {busy ? "Claude sortiert …" : unplaced.length ? `${unplaced.length} mit Claude einsortieren` : "Mit Claude einsortieren"}
           </Button>
         )}
         <div className="flex items-center rounded-lg bg-hover p-0.5">
@@ -917,7 +917,7 @@ function StrandStart({ onAdd }: { onAdd: (n: string) => void }) {
   return (
     <div className="absolute left-1/2 top-1/2 w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-card px-6 py-5 text-center" onPointerDown={(e) => e.stopPropagation()}>
       <div className="serif text-[1.35rem] font-medium">Leg zuerst deine Stränge an</div>
-      <p className="mt-1.5 text-mute">Das sind die großen Bereiche ganz oben im Baum. Darunter sortiert Gemini deine Themen ein, und du hängst um, was nicht passt.</p>
+      <p className="mt-1.5 text-mute">Das sind die großen Bereiche ganz oben im Baum. Darunter sortiert Claude deine Themen ein, und du hängst um, was nicht passt.</p>
       <div className="mt-3 flex flex-wrap justify-center gap-1.5">
         {["Software", "Installation", "Wartung", "Update"].map((n) => (
           <button key={n} onClick={() => onAdd(n)} className="rounded-full bg-hover px-3 py-1 hover:bg-press">

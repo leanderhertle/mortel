@@ -1,5 +1,5 @@
 /**
- * Gemini sortiert Notizen ein. Der Originaltext ist zu diesem Zeitpunkt längst gespeichert;
+ * Claude sortiert Notizen ein. Der Originaltext ist zu diesem Zeitpunkt längst gespeichert;
  * die KI macht nur einen Vorschlag, der bestätigt (oder automatisch übernommen) wird.
  * Nur Text verlässt den Rechner, und nur wenn ein Schlüssel hinterlegt ist.
  */
@@ -292,7 +292,7 @@ const ORDER_SCHEMA = {
   required: ["topics"],
 };
 
-/** Lässt Gemini alle offenen Themen in Hauptordner › Unterordner einsortieren. Gibt die alten Werte zum Rückgängigmachen zurück. */
+/** Lässt Claude alle offenen Themen in Hauptordner › Unterordner einsortieren. Gibt die alten Werte zum Rückgängigmachen zurück. */
 export async function organizeTopics(s: Settings) {
   const list = (await topics.list({ status: "aktiv" })).slice(0, 200);
   if (!list.length) return { changed: 0, before: [] as { id: number; area: string | null }[] };
@@ -365,7 +365,7 @@ const QUESTIONS_SCHEMA = {
   required: ["questions"],
 };
 
-/** Gemini schaut über die offenen Aufgaben und stellt Fragen, deren Antworten künftig Arbeit sparen. */
+/** Claude schaut über die offenen Aufgaben und stellt Fragen, deren Antworten künftig Arbeit sparen. */
 export async function collectQuestions(s: Settings, max = 8) {
   const open = (await tasks.open()).slice(0, 150);
   const know = await knowledgeContext("", 60);
@@ -525,7 +525,7 @@ const PLAN_SCHEMA = {
   required: ["note", "blocks"],
 };
 
-/** Gemini schlägt einen Tagesplan vor. Feste Blöcke (Termine) bleiben, wo sie sind. */
+/** Claude schlägt einen Tagesplan vor. Feste Blöcke (Termine) bleiben, wo sie sind. */
 export async function planDay(s: Settings, fixed: { title: string | null; start: string; minutes: number }[]): Promise<PlanProposal> {
   const open = (await tasks.open()).slice(0, 90);
   const tl = await topics.list({ status: "aktiv" });
@@ -620,7 +620,7 @@ const LAGE_SCHEMA = {
   required: ["topics", "focus", "combos", "parallel"],
 };
 
-/** Gemini schätzt alle offenen Themen ein: Phase, worauf sie warten, was zusammenpasst, was nebenher geht. */
+/** Claude schätzt alle offenen Themen ein: Phase, worauf sie warten, was zusammenpasst, was nebenher geht. */
 export async function assessLage(s: Settings): Promise<Lage> {
   const list = (await topics.list({ status: "aktiv" })).slice(0, 150);
   const titles = await Promise.all(list.map((t) => tasks.forTopic(t.id).then((ks) => ks.filter((k) => !k.done_at).slice(0, 5).map((k) => k.title + (k.due ? ` (bis ${k.due})` : "")))));
@@ -667,7 +667,7 @@ const TREE_SCHEMA = {
   required: ["topics"],
 };
 
-/** Gemini hängt Themen ohne Platz (oder alle) in Leanders Baum. Stränge bleiben, wie er sie angelegt hat. */
+/** Claude hängt Themen ohne Platz (oder alle) in Leanders Baum. Stränge bleiben, wie er sie angelegt hat. */
 export async function sortIntoTree(s: Settings, all = false) {
   const tree = await treeContext();
   if (!tree) return { placed: 0, before: [] as { id: number; node_id: number | null }[] };

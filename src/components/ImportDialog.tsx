@@ -22,7 +22,7 @@ import { useSettings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-/** Vergangene Wochen nachtragen: Freitext (Gemini) oder Salesforce Setup Audit Trail. */
+/** Vergangene Wochen nachtragen: Freitext (Claude) oder Salesforce Setup Audit Trail. */
 export function ImportDialog() {
   const nav = useNav();
   const tab = nav.importOpen ?? "nachtragen";
@@ -75,7 +75,7 @@ function Backfill() {
     try {
       const r = await analyzeBackfill(text, s);
       setItems(r.map((x) => ({ ...x, keep: true })));
-      if (!r.length) toast("Gemini hat nichts Verwertbares gefunden.");
+      if (!r.length) toast("Claude hat nichts Verwertbares gefunden.");
     } catch (e) {
       toast.error("Auswerten ging nicht", { description: String(e) });
     } finally {
@@ -96,7 +96,7 @@ function Backfill() {
   if (!key)
     return (
       <div className="text-mute">
-        Dafür braucht Mortel einen Gemini-Schlüssel.{" "}
+        Dafür braucht Mortel einen Claude-Schlüssel.{" "}
         <button className="text-acc underline" onClick={() => nav.openSettings("ki")}>
           In den Einstellungen hinterlegen
         </button>
@@ -155,7 +155,7 @@ function Backfill() {
     <div>
       <p className="mb-3 text-[0.94rem] text-mute">
         Schreib oder kopier einfach alles rein, was dir einfällt: alte To-do-Listen, Mail-Betreffs, Stichpunkte. Unsortiert ist okay. Ungefähre Daten helfen („Anfang
-        November“, „letzte Woche“). Gemini macht daraus einzelne Punkte, du prüfst vor dem Speichern.
+        November“, „letzte Woche“). Claude macht daraus einzelne Punkte, du prüfst vor dem Speichern.
       </p>
       <Textarea
         value={text}
@@ -164,9 +164,9 @@ function Backfill() {
         className="font-hand min-h-[300px] text-[1.35rem] leading-[1.3]"
       />
       <div className="mt-4 flex items-center justify-between">
-        <small className="text-dim">Nur dieser Text geht an Gemini.</small>
+        <small className="text-dim">Nur dieser Text geht an Claude.</small>
         <Button variant="primary" onClick={analyze} disabled={busy || text.trim().length < 5}>
-          <Sparkles size={15} /> {busy ? "Gemini sortiert …" : "Auswerten"}
+          <Sparkles size={15} /> {busy ? "Claude sortiert …" : "Auswerten"}
         </Button>
       </div>
     </div>
@@ -349,16 +349,16 @@ function Handoffs() {
   async function analyze() {
     if (merged) {
       const { res, failed } = await runPool(merged.docs.length, (i) => analyzeDoc(merged.docs[i], merged.points[i], s));
-      // Was Gemini nicht geschafft hat, kommt trotzdem mit seinen Punkten rein
+      // Was Claude nicht geschafft hat, kommt trotzdem mit seinen Punkten rein
       setStrands(res.map((r, i) => r ?? strandFromDoc(merged.docs[i], merged.points[i])));
-      if (failed) toast.warning(`${failed} Handoffs konnte Gemini nicht auswerten.`, { description: "Sie kommen trotzdem als Thema mit ihren offenen Punkten rein, nur ohne Zusammenfassung." });
+      if (failed) toast.warning(`${failed} Handoffs konnte Claude nicht auswerten.`, { description: "Sie kommen trotzdem als Thema mit ihren offenen Punkten rein, nur ohne Zusammenfassung." });
     } else if (chunks) {
       const known = await existingTopicNames();
       const { res, failed } = await runPool(chunks.length, (i) => analyzeChunk(chunks[i], s, known));
       const all = res.flatMap((r) => r ?? []);
       all.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
       setStrands(all);
-      if (failed) toast.warning(`${failed} von ${chunks.length} Teilen konnte Gemini nicht auswerten.`);
+      if (failed) toast.warning(`${failed} von ${chunks.length} Teilen konnte Claude nicht auswerten.`);
     }
   }
 
@@ -467,9 +467,9 @@ function Handoffs() {
     <div>
       <p className="mb-3 text-[0.94rem] text-mute">
         Wähl die PDF (oder Text-Datei) mit deinen Claude-Handoffs. Jeder Handoff wird <b className="font-medium text-ink">ein Thema</b>, seine offenen Punkte (AE2, Checkboxen usw.) hängen als
-        Aufgaben darunter, der ganze Text kommt als Doku ans Thema. Mit Gemini gibt es dazu eine kurze Zusammenfassung und die erledigte Arbeit mit Aufwand für den Werkbericht.
+        Aufgaben darunter, der ganze Text kommt als Doku ans Thema. Mit Claude gibt es dazu eine kurze Zusammenfassung und die erledigte Arbeit mit Aufwand für den Werkbericht.
       </p>
-      <p className="mb-4 text-[0.86rem] text-dim">Nur beim Auswerten mit Gemini geht der Text an Google.</p>
+      <p className="mb-4 text-[0.86rem] text-dim">Nur beim Auswerten mit Claude geht der Text an Anthropic.</p>
       <input ref={fileRef} type="file" accept=".pdf,application/pdf,.txt,.md,text/plain,text/markdown" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       <Button onClick={() => fileRef.current?.click()} disabled={!!progress}>
         <FileUp size={15} /> Datei auswählen
@@ -478,7 +478,7 @@ function Handoffs() {
         <div className="mt-5 rounded-xl bg-card px-4 py-3">
           <div className="serif text-[1.2rem]">
             {pages ? `${pages} Seiten gelesen, ` : ""}
-            {merged ? `${merged.docs.length} Handoffs erkannt, das werden ${merged.docs.length} Themen` : `keine Handoff-Überschriften gefunden, ${chunks!.length} Teile für Gemini`}
+            {merged ? `${merged.docs.length} Handoffs erkannt, das werden ${merged.docs.length} Themen` : `keine Handoff-Überschriften gefunden, ${chunks!.length} Teile für Claude`}
           </div>
           {merged && docs && (
             <>
@@ -515,7 +515,7 @@ function Handoffs() {
               </div>
               <div className="mt-1.5 flex justify-between text-[0.86rem] text-dim">
                 <span>
-                  Gemini hat {progress.at} von {progress.total} gelesen{progress.failed ? ` (${progress.failed} fehlgeschlagen)` : ""} …
+                  Claude hat {progress.at} von {progress.total} gelesen{progress.failed ? ` (${progress.failed} fehlgeschlagen)` : ""} …
                 </span>
                 <button onClick={() => (stop.current = true)} className="hover:text-ink">
                   Abbrechen
@@ -526,16 +526,16 @@ function Handoffs() {
             <div className="mt-3 flex items-center justify-end gap-2">
               {merged && (
                 <Button onClick={withoutAi} variant={key ? "ghost" : "primary"}>
-                  Ohne Gemini weiter
+                  Ohne Claude weiter
                 </Button>
               )}
               {key ? (
                 <Button variant="primary" onClick={analyze}>
-                  <Sparkles size={15} /> Mit Gemini auswerten
+                  <Sparkles size={15} /> Mit Claude auswerten
                 </Button>
               ) : (
                 <button className="text-[0.88rem] text-acc underline" onClick={() => nav.openSettings("ki")}>
-                  Gemini-Schlüssel hinterlegen
+                  Claude-Schlüssel hinterlegen
                 </button>
               )}
             </div>

@@ -9,7 +9,7 @@ import { closings, entries, stones, tasks } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 
-/** Tagesabschluss: was heute passiert ist, was morgen ansteht. Auf Wunsch fasst Gemini zusammen. */
+/** Tagesabschluss: was heute passiert ist, was morgen ansteht. Auf Wunsch fasst Claude zusammen. */
 export function DayClosing() {
   const nav = useNav();
   const { s } = useSettings();
@@ -89,7 +89,7 @@ export function DayClosing() {
       <div className="mt-4 flex justify-between gap-2">
         {data?.key && s.ai_enabled === "an" ? (
           <Button variant="ghost" size="sm" onClick={ai} disabled={busy}>
-            <Sparkles size={14} className="text-acc" /> {busy ? "Gemini schreibt …" : "Von Gemini zusammenfassen lassen"}
+            <Sparkles size={14} className="text-acc" /> {busy ? "Claude schreibt …" : "Von Claude zusammenfassen lassen"}
           </Button>
         ) : (
           <span />

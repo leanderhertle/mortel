@@ -122,7 +122,7 @@ export function Knowledge() {
 
   async function collect() {
     if (!(await hasKey())) {
-      toast.error("Dafür braucht Mortel deinen Gemini-Schlüssel", { description: "Einstellungen → KI" });
+      toast.error("Dafür braucht Mortel deinen Claude-Schlüssel", { description: "Einstellungen → KI" });
       return;
     }
     setBusy(true);
@@ -152,7 +152,7 @@ export function Knowledge() {
       <div className="flex items-end justify-between gap-4">
         <h1 className="serif text-[2.15rem] font-medium leading-[1.15]">Wissen</h1>
         <Button size="sm" variant="ghost" onClick={collect} disabled={busy}>
-          <Sparkles size={14} className="text-acc" /> {busy ? "Gemini überlegt …" : "Fragen aus meinen Aufgaben sammeln"}
+          <Sparkles size={14} className="text-acc" /> {busy ? "Claude überlegt …" : "Fragen aus meinen Aufgaben sammeln"}
         </Button>
       </div>
       <p className="mt-1.5 text-mute">
