@@ -72,6 +72,12 @@ fn migrations() -> Vec<Migration> {
         description: "workbench_farben",
         sql: include_str!("../migrations/009_colors.sql"),
         kind: MigrationKind::Up,
+    },
+    Migration {
+        version: 10,
+        description: "stadt_builder",
+        sql: include_str!("../migrations/010_city.sql"),
+        kind: MigrationKind::Up,
     }]
 }
 

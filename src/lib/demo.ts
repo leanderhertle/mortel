@@ -151,4 +151,45 @@ export async function seedDemo(db: Db) {
   await place("Testsystem aufsetzen", sfw);
   await place("Schnittstelle SF → proALPHA", pa);
   await place("Testrechner Konstruktion einrichten", pcs);
+
+  // Stadt-Builder: eine schon angefangene Stadt
+  const now = iso(0);
+  await db.execute("INSERT INTO city_ledger(delta, reason, at) VALUES (0, 'Start', $1)", [now]);
+  const piece = (kind: string, i: number, j: number, stage = 4, topic: number | null = null, spent = 0) =>
+    db.execute("INSERT OR IGNORE INTO city_pieces(kind, i, j, stage, topic_id, spent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [kind, i, j, stage, topic, spent, now]);
+  for (let k = 34; k <= 50; k++) {
+    await piece("strasse", k, 40);
+    await piece("strasse", 40, k);
+    await piece("strasse", k, 46);
+  }
+  for (let k = 47; k <= 50; k++) await piece("strasse", 34, k);
+  const P: [string, number, number, number, number | null, number][] = [
+    ["hoch_1", 41, 39, 4, 1, 168],
+    ["oeff2_0", 39, 39, 4, null, 120],
+    ["haus_6", 41, 41, 3, 2, 70],
+    ["feuerwache", 39, 41, 4, null, 90],
+    ["oeff3_0", 42, 39, 4, 6, 200],
+    ["haus_0", 43, 41, 4, null, 76],
+    ["hoch_4", 44, 39, 2, 4, 140],
+    ["haus_3", 39, 45, 4, 3, 76],
+    ["park_teich", 41, 45, 4, null, 18],
+    ["haus_1", 41, 47, 1, null, 28],
+    ["haus_5", 36, 45, 4, null, 114],
+    ["haus_2", 36, 47, 4, null, 95],
+    ["park_spielplatz", 35, 47, 4, null, 15],
+    ["oeff3_4", 45, 45, 4, null, 190],
+    ["haus_4", 45, 47, 0, null, 25],
+    ["platz", 38, 39, 4, null, 15],
+    ["park_brunnen", 37, 41, 4, null, 15],
+    ["landeplatz", 47, 39, 4, null, 60],
+    ["wbaum4", 38, 43, 4, null, 2],
+    ["wbaum2", 43, 43, 4, null, 2],
+    ["wbaum9", 44, 43, 4, null, 2],
+    ["bank", 42, 43, 4, null, 2],
+    ["kraftwerk", 48, 47, 4, null, 100],
+    ["oeff1_1", 46, 41, 4, null, 150],
+    ["park_wiese", 38, 41, 4, null, 8],
+    ["haus_9", 43, 47, 3, null, 120],
+  ];
+  for (const [k, i, j, st, t, sp] of P) await piece(k, i, j, st, t, sp);
 }

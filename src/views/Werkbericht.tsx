@@ -1,14 +1,15 @@
 import NumberFlow from "@number-flow/react";
 import { differenceInCalendarWeeks, format, startOfMonth, startOfWeek } from "date-fns";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { History } from "lucide-react";
 import { buildCity, City } from "@/components/City";
-import { LiveCity, TIERS, tierOf } from "@/components/LiveCity";
+import { LiveCity } from "@/components/LiveCity";
+import { Brick } from "@/views/Stadt";
 import { Underline } from "@/components/Doodles";
 import { Button } from "@/components/ui";
 import { dayKey, de, fmtWhen, parse } from "@/lib/dates";
 import { useNav } from "@/lib/nav";
-import { cityData, stones, werkStats, type Stone } from "@/lib/repo";
+import { city, cityData, stones, werkStats, type Stone } from "@/lib/repo";
 import { useSettings, type Settings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -69,9 +70,13 @@ export function Werkbericht() {
   const { s } = useSettings();
   const nav = useNav();
   const [period, setPeriod] = useState<Period>("start");
-  const [focus, setFocus] = useState<number | null>(null);
   const per = Number(s.werk_hours_per_stone) || 2.5;
   const { data: cd } = useQuery(() => cityData(per), [per]);
+  useEffect(() => {
+    city.ensureStarted().catch((e) => console.error(e));
+  }, []);
+  const { data: pieces } = useQuery(() => city.pieces(), []);
+  const { data: wallet } = useQuery(() => city.wallet(per), [per]);
   const from = fromOf(period, s);
   const { data: list = [] } = useQuery(() => stones(from), [from]);
   const { data: st } = useQuery(() => werkStats(from), [from]);
@@ -79,7 +84,6 @@ export function Werkbericht() {
   const nTasks = list.filter((x) => x.kind === "task").length;
   const nTopics = list.filter((x) => x.kind === "topic").length;
   const wins = list.filter((x) => x.is_win);
-  const tallest = [...(cd?.topics ?? [])].sort((a, b) => b.hours - a.hours).slice(0, 6);
   const label = period === "woche" ? "diese Woche" : period === "monat" ? `im ${format(new Date(), "MMMM", { locale: de })}` : `seit ${format(parse(from), "d. MMMM", { locale: de })}`;
 
   return (
@@ -111,39 +115,19 @@ export function Werkbericht() {
         <div className="serif text-[2.6rem] font-semibold leading-[1.1]">
           <NumberFlow value={list.length} locales="de-DE" /> Sachen erledigt.
         </div>
-        <div className="mb-3 text-mute">
-          Deine Stadt seit Start. Jedes Thema ist ein Grundstück, je mehr Aufwand, desto größer das Haus. Jedes helle Fenster ist eine erledigte Sache.
+        <div className="mb-3 flex items-center gap-3 text-mute">
+          <span className="flex-1">Deine Stadt, mit den Steinen aus deiner Arbeit gebaut.</span>
+          {wallet && (
+            <span className="flex items-center gap-2 text-[0.9rem]">
+              <Brick size={7} /> {wallet.balance.toLocaleString("de-DE")} Steine übrig
+            </span>
+          )}
+          <Button size="sm" onClick={() => nav.go("stadt")}>
+            Weiterbauen
+          </Button>
         </div>
-        {cd && (
-          <LiveCity
-            data={cd}
-            perStone={per}
-            height={640}
-            focusId={focus}
-            onPick={(id) => nav.go("themen", { kind: "topic", id })}
-          />
-        )}
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8rem] text-dim">
-          <span>Baustelle mit Kran: da ist noch was offen</span>
-          <span>Feuerwehr: etwas ist überfällig</span>
-          <span>Fahne: großer Erfolg</span>
-          <span>Ziehen zum Verschieben, Mausrad zum Zoomen</span>
-        </div>
-        {tallest.length > 1 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            <span className="mr-1 py-0.5 text-[0.84rem] text-dim">Größte Gebäude:</span>
-            {tallest.map((b) => (
-              <button
-                key={b.id}
-                onMouseEnter={() => setFocus(b.id)}
-                onMouseLeave={() => setFocus(null)}
-                onClick={() => nav.go("themen", { kind: "topic", id: b.id })}
-                className="rounded-full bg-hover px-2.5 py-0.5 text-[0.84rem] text-mute hover:text-ink"
-              >
-                {b.name} <span className="text-dim">{TIERS[tierOf(b.hours, b.open_count)]} · {Math.round(b.hours)} Std.</span>
-              </button>
-            ))}
-          </div>
+        {cd && pieces && (
+          <LiveCity data={cd} perStone={per} plan={pieces} height={340} />
         )}
 
         <div className="mt-4 flex flex-wrap gap-8">

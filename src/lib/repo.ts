@@ -869,3 +869,88 @@ export async function doneByTopic(weekStart: string) {
     [weekStart],
   );
 }
+
+/* ---------------- Stadt-Builder ---------------- */
+
+export interface CityPiece {
+  id: number;
+  kind: string;
+  i: number;
+  j: number;
+  stage: number;
+  flip: number;
+  topic_id: number | null;
+  spent: number;
+}
+
+/** Steine für erledigte Sachen. Gleiche Regel wie stonesFor() in cityCatalog. */
+const EARN_SQL = (when: string) => `
+  (SELECT coalesce(sum(CAST(max(2, min(40, round(coalesce(effort_hours, $1) * 2))) AS INTEGER)), 0) FROM tasks WHERE done_at IS NOT NULL ${when.replace(/AT/g, "done_at")})
+  + (SELECT count(*) * 10 FROM topics WHERE done_at IS NOT NULL ${when.replace(/AT/g, "done_at")})
+  + (SELECT count(*) * 2 FROM entries WHERE person_id IS NOT NULL ${when.replace(/AT/g, "created_at")})
+  + (SELECT count(*) FROM entries WHERE source_key LIKE 'audit:%' ${when.replace(/AT/g, "created_at")})`;
+
+/** Mitte des Bauplatzes (Koordinaten bleiben positiv, 2 … 120) */
+export const CITY_MID = 40;
+
+/** Startausstattung: eine kleine Kreuzung, damit gleich Autos fahren */
+const STARTER: [number, number][] = [];
+for (let k = -4; k <= 4; k++) STARTER.push([CITY_MID + k, CITY_MID], [CITY_MID, CITY_MID + k]);
+
+export const city = {
+  pieces: () => q<CityPiece>("SELECT * FROM city_pieces ORDER BY id"),
+  async wallet(perStone: number) {
+    const today = dayKey();
+    const r = await one<{ earned: number; today: number; spent: number }>(
+      `SELECT ${EARN_SQL("")} AS earned,
+              ${EARN_SQL("AND date(AT, 'localtime') = $2")} AS today,
+              (SELECT coalesce(sum(delta), 0) FROM city_ledger) AS spent`,
+      [perStone, today],
+    );
+    const earned = Number(r?.earned ?? 0);
+    return { earned, today: Number(r?.today ?? 0), balance: earned + Number(r?.spent ?? 0) };
+  },
+  /** Beim ersten Öffnen: Startkreuzung hinlegen (einmalig) */
+  async ensureStarted() {
+    const n = await one<{ n: number }>("SELECT count(*) AS n FROM city_ledger");
+    if (Number(n?.n ?? 0) > 0) return;
+    const at = nowIso();
+    await x("INSERT INTO city_ledger(delta, reason, at) VALUES (0, 'Start', $1)", [at]);
+    for (const [i, j] of STARTER)
+      await x("INSERT OR IGNORE INTO city_pieces(kind, i, j, stage, created_at) VALUES ('strasse', $1, $2, 4, $3)", [i, j, at]);
+    changed();
+  },
+  async place(kind: string, i: number, j: number, cost: number, stage: number, flip = 0) {
+    const at = nowIso();
+    await x("INSERT INTO city_pieces(kind, i, j, stage, flip, spent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [kind, i, j, stage, flip, cost, at]);
+    if (cost) await x("INSERT INTO city_ledger(delta, reason, at) VALUES ($1, $2, $3)", [-cost, "Bau " + kind, at]);
+    changed();
+  },
+  async upgrade(id: number, cost: number) {
+    await x("UPDATE city_pieces SET stage = min(4, stage + 1), spent = spent + $2 WHERE id = $1", [id, cost]);
+    await x("INSERT INTO city_ledger(delta, reason, at) VALUES ($1, 'Ausbau', $2)", [-cost, nowIso()]);
+    changed();
+  },
+  async move(id: number, i: number, j: number) {
+    await x("UPDATE city_pieces SET i = $2, j = $3 WHERE id = $1", [id, i, j]);
+    changed();
+  },
+  async flip(id: number) {
+    await x("UPDATE city_pieces SET flip = 1 - flip WHERE id = $1", [id]);
+    changed();
+  },
+  async dedicate(id: number, topicId: number | null) {
+    await x("UPDATE city_pieces SET topic_id = $2 WHERE id = $1", [id, topicId]);
+    changed();
+  },
+  /** Abreißen: die Hälfte der Steine kommt zurück */
+  async demolish(id: number) {
+    const p = await one<CityPiece>("SELECT * FROM city_pieces WHERE id = $1", [id]);
+    if (!p) return 0;
+    const back = Math.floor(p.spent / 2);
+    await x("DELETE FROM city_pieces WHERE id = $1", [id]);
+    if (back) await x("INSERT INTO city_ledger(delta, reason, at) VALUES ($1, 'Abriss', $2)", [back, nowIso()]);
+    changed();
+    return back;
+  },
+};

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Kbd, Tip } from "@/components/ui";
 import { dayKey, de } from "@/lib/dates";
 import { useNav, type View } from "@/lib/nav";
-import { dueByDay, entries, knowledge, statusOf, tasks, topics } from "@/lib/repo";
+import { city, dueByDay, entries, knowledge, statusOf, tasks, topics } from "@/lib/repo";
 import { holidayName } from "@/lib/holidays";
 import { useSettings } from "@/lib/settings";
 import { useQuery } from "@/lib/store";
@@ -17,6 +17,8 @@ export function Sidebar() {
   const { data: unsorted } = useQuery(() => entries.list({ unsorted: true, limit: 999 }), []);
   const { data: recent } = useQuery(() => topics.recent(6), []);
   const { data: openQ } = useQuery(() => knowledge.countOpen(), []);
+  const { s } = useSettings();
+  const { data: wallet } = useQuery(() => city.wallet(Number(s.werk_hours_per_stone) || 2.5), [s.werk_hours_per_stone]);
 
   const items: { id: View; label: string; n?: number | string }[] = [
     { id: "heute", label: "Heute", n: counts?.today || "" },
@@ -24,6 +26,7 @@ export function Sidebar() {
     { id: "themen", label: "Themen", n: allTopics?.length || "" },
     { id: "wissen", label: "Wissen", n: openQ ? `${openQ} ${openQ === 1 ? "Frage" : "Fragen"}` : "" },
     { id: "werkbericht", label: "Werkbericht" },
+    { id: "stadt", label: "Stadt", n: wallet ? `${wallet.balance.toLocaleString("de-DE")} Steine` : "" },
     { id: "logbuch", label: "Logbuch", n: unsorted?.length ? `${unsorted.length} neu` : "" },
   ];
 

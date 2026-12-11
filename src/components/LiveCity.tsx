@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Moon, Sun, SunMoon, Maximize2 } from "lucide-react";
-import type { CityTopic } from "@/lib/repo";
+import type { CityPiece, CityTopic } from "@/lib/repo";
+import { defOf, STAGES, type PieceDef } from "./cityCatalog";
 import { cn } from "@/lib/utils";
 import { TW, TH, hash, rng, mix, P, poly, box, type Ctx } from "./cityArt";
 import { drawHouse, drawSpecialArt, cubeTree } from "./cityHouses";
@@ -33,6 +34,9 @@ interface Lot {
   hull?: [number, number][];
   line?: string;
   stage?: number;
+  /** selbst gebautes Teil (Stadt-Builder) */
+  piece?: CityPiece;
+  def?: PieceDef;
 }
 
 export const TIERS = ["Baustelle", "Bungalow", "Familienhaus", "Villa", "Mehrfamilienhaus", "Hochhaus"];
@@ -62,8 +66,10 @@ interface World {
   roads: [number, number][];
   sources: [number, number][];
   box: { i1: number; j1: number };
-  station: Lot;
+  station: Lot | null;
   pad: Lot | null;
+  /** selbst gebaute Stadt */
+  plan?: boolean;
   center: [number, number];
   policeScore: number;
   police: { floors: number; officers: number };
@@ -314,6 +320,106 @@ function buildWorld(data: CityInput, perStone: number): World {
     police,
     power: { chimneys: 1 + Math.min(3, Math.floor(powerScore / 8)) },
     post: { letters: helped, postmen: helped > 0 ? 1 + Math.min(2, Math.floor(helped / 12)) : 0 },
+  };
+}
+
+/* ---------------- Selbst gebaute Stadt ---------------- */
+
+const K = (i: number, j: number) => i * 4096 + j;
+
+function buildPlanWorld(pieces: CityPiece[], data: CityInput): World {
+  const roadSet = new Set<number>();
+  const near = new Set<number>();
+  for (const p of pieces) {
+    if (p.kind === "strasse") roadSet.add(K(p.i, p.j));
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) near.add(K(p.i + a, p.j + b));
+  }
+  const isRoad = (i: number, j: number) => roadSet.has(K(i, j));
+  const arms = (i: number, j: number) => ({
+    pi: isRoad(i, j) && isRoad(i + 1, j),
+    mi: isRoad(i, j) && isRoad(i - 1, j),
+    pj: isRoad(i, j) && isRoad(i, j + 1),
+    mj: isRoad(i, j) && isRoad(i, j - 1),
+  });
+  const inside = (i: number, j: number) => near.has(K(i, j));
+  const roads: [number, number][] = pieces.filter((p) => p.kind === "strasse").map((p) => [p.i, p.j]);
+  const byTopic = new Map(data.topics.map((t) => [t.id, t]));
+  const lots: Lot[] = [];
+  let station: Lot | null = null;
+  let pad: Lot | null = null;
+  for (const p of pieces) {
+    if (p.kind === "strasse") continue;
+    const def = defOf(p.kind);
+    if (!def) continue;
+    const l: Lot = { i: p.i, j: p.j, road: roads[0] ?? [p.i, p.j], tier: 4, h: 0, seed: hash(p.i * 977 + p.j), piece: p, def };
+    if (p.topic_id) l.topic = byTopic.get(p.topic_id);
+    const dr = def.draw;
+    if (dr.as === "building") {
+      l.line = def.role === "polizei" && p.stage >= 4 ? "polizei_hd" : dr.line;
+      l.stage = Math.max(0, Math.min(4, p.stage));
+    } else if (dr.as === "fixed") {
+      l.line = dr.sprite;
+      l.stage = 4;
+    } else if (dr.as === "special") l.special = dr.special;
+    if (def.role === "feuerwache") station = l;
+    if (dr.as === "special" && dr.special === "landeplatz") pad = l;
+    let bd = 1e9;
+    for (const r of roads) {
+      const d = Math.abs(r[0] - l.i) + Math.abs(r[1] - l.j);
+      if (d < bd) (bd = d), (l.road = r);
+    }
+    lots.push(l);
+  }
+  let sources = roads.filter(([i, j]) => {
+    const a = arms(i, j);
+    return !a.mi && !a.mj;
+  });
+  if (!sources.length && roads.length) sources = [roads[0]];
+  let minX = 1e9,
+    maxX = -1e9,
+    minY = 1e9,
+    maxY = -1e9,
+    G = 4,
+    si = 0,
+    sj = 0;
+  for (const p of pieces) {
+    minX = Math.min(minX, ((p.i - p.j - 2) * TW) / 2);
+    maxX = Math.max(maxX, ((p.i - p.j + 2) * TW) / 2);
+    minY = Math.min(minY, ((p.i + p.j - 2) * TH) / 2);
+    maxY = Math.max(maxY, ((p.i + p.j + 4) * TH) / 2);
+    G = Math.max(G, p.i + 3, p.j + 3);
+    si += p.i + 0.5;
+    sj += p.j + 0.5;
+  }
+  if (!pieces.length) (minX = -200), (maxX = 200), (minY = 1200), (maxY = 1400);
+  const n = Math.max(1, pieces.length);
+  let policeScore = 0;
+  let powerScore = 0;
+  for (const t of data.topics) {
+    const txt = `${t.name} ${t.titles ?? ""}`;
+    if (POLICE.test(txt)) policeScore += 1 + t.done_count;
+    if (POWER.test(txt)) powerScore += 1 + t.done_count;
+  }
+  const helped = data.extra.helped;
+  const hasPolice = lots.some((l) => l.def?.role === "polizei");
+  return {
+    G,
+    lots,
+    isRoad,
+    arms,
+    inside,
+    bounds: { minX, maxX, minY, maxY },
+    roads,
+    sources,
+    box: { i1: G, j1: G },
+    station,
+    pad,
+    center: [si / n, sj / n],
+    policeScore: hasPolice ? Math.max(1, policeScore) : 0,
+    police: { floors: 1 + Math.min(4, Math.floor(policeScore / 6)), officers: hasPolice ? Math.min(6, 1 + Math.floor(policeScore / 5)) : 0 },
+    power: { chimneys: 1 + Math.min(3, Math.floor(powerScore / 8)) },
+    post: { letters: helped, postmen: lots.some((l) => l.def?.role === "post") ? 1 + Math.min(2, Math.floor(helped / 12)) : 0 },
+    plan: true,
   };
 }
 
@@ -616,7 +722,27 @@ function car(ctx: Ctx, fi: number, fj: number, dir: [number, number], col: strin
 
 /* ---------------- Komponente ---------------- */
 
+function preload(l: Lot) {
+  if (l.line) sprite(l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`);
+  const dr = l.def?.draw;
+  if (dr && "sprite" in dr) sprite(dr.sprite);
+}
+
 type Mode = "auto" | "tag" | "nacht";
+
+/** Bedienung im Stadt-Builder */
+export interface BuilderControls {
+  /** gewähltes Teil zum Platzieren, oder ein Teil, das gerade verschoben wird */
+  tool: { def: PieceDef; stage: number; flip: boolean; moveId?: number } | null;
+  canPlace: (i: number, j: number) => boolean;
+  onTile: (i: number, j: number) => void;
+  onPiece: (id: number | null, x: number, y: number) => void;
+  onCancel: () => void;
+  selectedId: number | null;
+}
+
+/** Straßen und Bäume malt man durch Ziehen */
+const paints = (d: PieceDef | undefined) => !!d && (d.draw.as === "road" || d.draw.as === "tree" || d.draw.as === "tile" && d.group === "natur");
 
 export function LiveCity({
   data,
@@ -624,18 +750,31 @@ export function LiveCity({
   height = 500,
   focusId,
   onPick,
+  plan,
+  fill,
+  builder,
+  insetBottom,
 }: {
   data: CityInput;
   perStone: number;
   height?: number;
   focusId?: number | null;
   onPick?: (topicId: number) => void;
+  /** selbst gebaute Stadt statt automatischer */
+  plan?: CityPiece[];
+  /** füllt die Höhe des Elternelements */
+  fill?: boolean;
+  builder?: BuilderControls;
+  /** so viel Platz unten freihalten (Baukasten liegt darüber) */
+  insetBottom?: number;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<Mode>("auto");
   const [hover, setHover] = useState<{ lot: Lot; x: number; y: number } | null>(null);
-  const world = useMemo(() => buildWorld(data, perStone), [data, perStone]);
+  const world = useMemo(() => (plan ? buildPlanWorld(plan, data) : buildWorld(data, perStone)), [data, perStone, plan]);
+  const bref = useRef(builder);
+  bref.current = builder;
 
   const st = useRef({
     z: 1,
@@ -650,6 +789,8 @@ export function LiveCity({
     heli: { phase: "park" as "park" | "hoch" | "flug" | "runter", timer: 20, u: 0 },
     focusId: null as number | null,
     mode: "auto" as Mode,
+    everFitted: false,
+    ghost: null as { i: number; j: number } | null,
   });
   st.current.mode = mode;
   st.current.focusId = focusId ?? null;
@@ -661,6 +802,13 @@ export function LiveCity({
     const r = rng(0.4242);
     const roads = world.roads;
     const pick = () => roads[Math.floor(r() * roads.length)];
+    if (!roads.length) {
+      s.movers = [];
+      s.trucks = [];
+      for (const l of world.lots) preload(l);
+      if (!world.plan || !s.everFitted) s.fitted = false;
+      return;
+    }
     const mk = (kind: Mover["kind"], color: string, speed: number, off: number): Mover => {
       const a = pick();
       const ns = neighbors(world, a);
@@ -695,14 +843,15 @@ export function LiveCity({
     for (const n of ["strasse_gerade", "strasse2_gerade", "strasse2_kreuzung", "strasse2_tkreuzung", "strasse2_kurve", ...PARKS, ...NATURE, ...CONIFERS, ...LEAFY, ...FLOWERS, ...CROPS.map((c) => c[0]), "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
     for (const m of movers) if (m.sp) sprite(m.sp);
     for (const n of ["polizeiauto", "heli", "feuerwehrauto"]) sprite(n, false);
-    for (const l of world.lots) if (l.line) sprite(l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`);
+    for (const l of world.lots) preload(l);
     s.movers = movers;
 
     const burning = world.lots.filter((l) => l.topic && l.topic.overdue > 0).sort((a, b) => b.topic!.overdue - a.topic!.overdue);
-    s.trucks = burning.slice(0, 3).map((target, n) => ({
+    const station = world.station;
+    s.trucks = (station ? burning.slice(0, 3) : []).map((target, n) => ({
       path: (() => {
-        const fw = bfs(world.isRoad, world.G, world.station.road, target.road, true);
-        return fw.length > 1 || (fw[0][0] === target.road[0] && fw[0][1] === target.road[1]) ? fw : bfs(world.isRoad, world.G, world.station.road, target.road);
+        const fw = bfs(world.isRoad, world.G, station!.road, target.road, true);
+        return fw.length > 1 || (fw[0][0] === target.road[0] && fw[0][1] === target.road[1]) ? fw : bfs(world.isRoad, world.G, station!.road, target.road);
       })(),
       fade: 1,
       k: 0,
@@ -711,7 +860,8 @@ export function LiveCity({
       timer: 1 + n * 3,
       target,
     }));
-    s.fitted = false;
+    // In der selbst gebauten Stadt bleibt die Ansicht stehen, wenn du etwas baust
+    if (!world.plan || !s.everFitted) s.fitted = false;
   }, [world, data]);
 
   // Zeichnen
@@ -728,22 +878,25 @@ export function LiveCity({
     const fit = () => {
       const b = world.bounds;
       const top = 95;
-      s.z = Math.min(1.9, Math.min((s.W - 40) / (b.maxX - b.minX), (s.H - 40) / (b.maxY - b.minY + top)));
+      const H = s.H - (insetBottom ?? 0);
+      s.z = Math.min(1.9, Math.min((s.W - 40) / (b.maxX - b.minX), (H - 40) / (b.maxY - b.minY + top)));
       s.ox = s.W / 2 - (s.z * (b.minX + b.maxX)) / 2;
-      s.oy = s.H / 2 - (s.z * (b.minY - top + b.maxY)) / 2;
+      s.oy = H / 2 - (s.z * (b.minY - top + b.maxY)) / 2;
       s.fitted = true;
+      s.everFitted = true;
     };
 
     const ro = new ResizeObserver(() => {
       const W = wrap.current!.clientWidth;
+      const H = fill ? wrap.current!.clientHeight : height;
       s.W = W;
-      s.H = height;
+      s.H = H;
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(height * dpr);
+      canvas.height = Math.round(H * dpr);
       canvas.style.width = W + "px";
-      canvas.style.height = height + "px";
-      fit();
+      canvas.style.height = H + "px";
+      if (!world.plan || !s.everFitted) fit();
     });
     ro.observe(wrap.current!);
 
@@ -752,7 +905,7 @@ export function LiveCity({
         m.p += m.speed * dt;
         if (m.drive) {
           // langsam einblenden; draußen auf dem Land ausblenden und oben neu starten
-          const out = !world.inside(m.a[0], m.a[1]) || !world.inside(m.b[0], m.b[1]);
+          const out = !world.inside(m.a[0], m.a[1]) || !world.inside(m.b[0], m.b[1]) || !world.isRoad(m.b[0], m.b[1]);
           m.fade = Math.max(0, Math.min(1, (m.fade ?? 1) + (out ? -1.2 : 0.8) * dt));
           if (out && m.fade <= 0) {
             const src = world.sources[Math.floor(m.rand() * world.sources.length)] ?? world.roads[0];
@@ -841,11 +994,11 @@ export function LiveCity({
       blit(sp, x, y, m.cx! * k, m.py! * k, m.w * k, m.h * k, dark, flip);
     };
     let curDark = 0;
-    const building = (sp: Sprite, i: number, j: number) => {
+    const building = (sp: Sprite, i: number, j: number, flip = false) => {
       const m = sp.m;
       const k = (TW * 0.98) / m.pw!;
       const [x, y] = P(i + 0.5, j + 0.5);
-      blit(sp, x, y, m.cx! * k, m.py! * k, m.w * k, m.h * k, curDark);
+      blit(sp, x, y, m.cx! * k, m.py! * k, m.w * k, m.h * k, curDark, flip);
       const x0 = x - m.cx! * k;
       const y0 = y - m.py! * k;
       return { top: m.py! * k, x0, x1: x0 + m.w * k, y0, y1: y0 + m.h * k };
@@ -1012,9 +1165,13 @@ export function LiveCity({
             let flip = false;
             if (n === 4) name = "strasse2_kreuzung";
             else if (n === 3) {
-              name = "strasse2_tkreuzung";
-              flip = !a.pi; // Bild: fehlt +j; gespiegelt: fehlt +i
+              // Bilder gibt es nur für "fehlt +j" (gespiegelt: "fehlt +i"), sonst Kreuzung
+              if (a.mi && a.mj) {
+                name = "strasse2_tkreuzung";
+                flip = !a.pi;
+              }
             } else if (a.pi && a.pj) name = "strasse2_kurve";
+            else if (n === 2 && !((a.pi && a.mi) || (a.pj && a.mj))) name = "strasse2_kreuzung"; // Kurve ohne eigenes Bild
             else {
               // ab und zu ein Zebrastreifen, sonst glatte Straße
               name = hash(i * 31 + j * 17) < 0.08 ? "strasse_gerade" : "strasse2_gerade";
@@ -1024,9 +1181,9 @@ export function LiveCity({
             if (sp && ready(sp)) tile(sp, i, j, dark, flip);
             else poly(ctx, d, mix(C.road, 1, dark));
           } else if (world.inside(i, j)) {
-            const l = lotAt.get(i * 4096 + j)!;
-            const col = l.special === "platz" ? C.plaza : l.topic || l.special ? C.lot : l.seed < 0.5 ? C.grass : C.grass2;
-            poly(ctx, d, mix(col, 1, dark), mix(C.ground, 1, dark));
+            const l = lotAt.get(i * 4096 + j);
+            const col = world.plan ? (l?.special === "platz" ? C.plaza : C.field) : !l ? C.grass : l.special === "platz" ? C.plaza : l.topic || l.special || l.piece ? C.lot : l.seed < 0.5 ? C.grass : C.grass2;
+            poly(ctx, d, mix(col, 1, dark), world.plan ? undefined : mix(C.ground, 1, dark));
           } else {
             // Land rundum nach Regeln (siehe landAt)
             const t = landAt(i, j);
@@ -1232,6 +1389,44 @@ export function LiveCity({
         });
       }
 
+      // Vorschau beim Bauen: halb durchsichtig auf grünem (oder rotem) Feld
+      const tool = bref.current?.tool;
+      if (tool && s.ghost) {
+        const { i, j } = s.ghost;
+        const ok = bref.current!.canPlace(i, j);
+        items.push({
+          d: i + j + 1.05,
+          f: () => {
+            const dm: [number, number][] = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)];
+            ctx.globalAlpha = 0.4;
+            poly(ctx, dm, ok ? "#7ed67e" : "#e0604a");
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = ok ? "#b6f0b0" : "#ff9a8a";
+            ctx.lineWidth = 1.5 / s.z;
+            ctx.beginPath();
+            dm.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+            ctx.closePath();
+            ctx.stroke();
+            if (!ok) return;
+            ctx.globalAlpha = 0.72;
+            const dr = tool.def.draw;
+            if (dr.as === "building" || dr.as === "fixed") {
+              const sp = sprite(dr.as === "fixed" ? dr.sprite : `${tool.def.role === "polizei" && tool.stage >= 4 ? "polizei_hd" : dr.line + "_" + tool.stage}`.replace("polizei_hd_4", "polizei_hd"));
+              if (ready(sp)) building(sp!, i, j, tool.flip);
+            } else if (dr.as === "tile") {
+              const sp = sprite(dr.sprite);
+              if (ready(sp)) tile(sp!, i, j, dark, tool.flip);
+            } else if (dr.as === "tree") single(dr.sprite, i + 0.5, j + 0.5, 0.55, tool.flip);
+            else if (dr.as === "deco") deco(dr.sprite, i + 0.5, j + 0.55, dr.width, tool.flip);
+            else if (dr.as === "road") {
+              const sp = sprite("strasse2_gerade");
+              if (ready(sp)) tile(sp!, i, j, dark, false);
+            }
+            ctx.globalAlpha = 1;
+          },
+        });
+      }
+
       items.sort((a, b) => a.d - b.d);
       for (const it of items) it.f();
 
@@ -1288,7 +1483,31 @@ export function LiveCity({
       }
 
       function drawLotSprite(l: Lot, hl: boolean): boolean {
-        if (!l.topic && !l.special) {
+        if (l.piece) {
+          const dm: [number, number][] = [P(l.i, l.j), P(l.i + 1, l.j), P(l.i + 1, l.j + 1), P(l.i, l.j + 1)];
+          l.hull = dm;
+          if (hl) {
+            ctx.globalAlpha = 0.45;
+            poly(ctx, dm, accent);
+            ctx.globalAlpha = 1;
+          }
+          const dr = l.def!.draw;
+          const fl = !!l.piece.flip;
+          if (dr.as === "tile") {
+            const sp = sprite(dr.sprite);
+            if (ready(sp)) tile(sp!, l.i, l.j, dark, fl);
+            return true;
+          }
+          if (dr.as === "tree") {
+            single(dr.sprite, l.i + 0.5, l.j + 0.5, 0.55, fl);
+            return true;
+          }
+          if (dr.as === "deco") {
+            deco(dr.sprite, l.i + 0.5, l.j + 0.55, dr.width, fl);
+            return true;
+          }
+        }
+        if (!l.topic && !l.special && !l.piece) {
           const r = rng(l.seed);
           const inner = !world.isRoad(l.i + 1, l.j) && !world.isRoad(l.i - 1, l.j) && !world.isRoad(l.i, l.j + 1) && !world.isRoad(l.i, l.j - 1);
           // Park: eine der Park-Kacheln, das Tor nur an der Straße
@@ -1321,13 +1540,15 @@ export function LiveCity({
         const name = l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`;
         const sp = sprite(name);
         if (!ready(sp)) return false;
-        if (hl && l.topic) {
+        if (hl && (l.topic || l.piece)) {
           ctx.globalAlpha = 0.5;
           poly(ctx, [P(l.i, l.j), P(l.i + 1, l.j), P(l.i + 1, l.j + 1), P(l.i, l.j + 1)], accent);
           ctx.globalAlpha = 1;
         }
-        const r = building(sp!, l.i, l.j);
-        if (l.topic && (l.stage ?? 4) < 4) deco("p_bauarbeiter", l.i + 0.9, l.j + 0.75, 0.1, l.seed > 0.5);
+        const r = building(sp!, l.i, l.j, !!l.piece?.flip);
+        if ((l.topic || l.piece) && (l.stage ?? 4) < 4) deco("p_bauarbeiter", l.i + 0.9, l.j + 0.75, 0.1, l.seed > 0.5);
+        // gewidmetes Thema mit offenen Aufgaben: Kran dreht sich
+        if (l.piece && l.topic && l.topic.open_count > 0) crane(ctx, l.i + 0.92, l.j + 0.08, Math.max(36, r.top * 0.8 + 26), t, l.seed, accent, dark);
         l.h = r.top * 0.8;
         const tp = l.topic;
         const cx = (r.x0 + r.x1) / 2;
@@ -1346,7 +1567,7 @@ export function LiveCity({
           [r.x0 + pad, r.y1],
         ];
         void cx;
-        if (hl && l.topic) {
+        if (hl && (l.topic || l.piece)) {
           ctx.strokeStyle = accent;
           ctx.lineWidth = 2 / s.z;
           ctx.beginPath();
@@ -1359,13 +1580,16 @@ export function LiveCity({
       }
 
       function drawLot(l: Lot) {
-        if (l.special === "landeplatz") return drawPad(l);
+        if (l.special === "landeplatz") {
+          if (l.piece) l.hull = [P(l.i, l.j), P(l.i + 1, l.j), P(l.i + 1, l.j + 1), P(l.i, l.j + 1)];
+          return drawPad(l);
+        }
         const m = 0.08;
         const i0 = l.i + m;
         const j0 = l.j + m;
         const i1 = l.i + 1 - m;
         const j1 = l.j + 1 - m;
-        const hl = s.hoverLot === l || (s.focusId != null && l.topic?.id === s.focusId);
+        const hl = s.hoverLot === l || (s.focusId != null && l.topic?.id === s.focusId) || (!!l.piece && bref.current?.selectedId === l.piece.id);
         let top = 0;
         if (gfx && drawLotSprite(l, hl)) return;
 
@@ -1477,13 +1701,14 @@ export function LiveCity({
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [world, height]);
+  }, [world, height, fill]);
 
   // Bedienung: Ziehen, Zoomen, Hover, Klick
   useEffect(() => {
     const canvas = cv.current!;
     const s = st.current;
-    let drag: { x: number; y: number; ox: number; oy: number; moved: boolean } | null = null;
+    let drag: { x: number; y: number; ox: number; oy: number; moved: boolean; paint?: boolean; last?: number } | null = null;
+    const tileAt = (wx: number, wy: number) => ({ i: Math.floor(wy / TH + wx / TW), j: Math.floor(wy / TH - wx / TW) });
     const toWorld = (e: MouseEvent) => {
       const r = canvas.getBoundingClientRect();
       const mx = e.clientX - r.left;
@@ -1493,16 +1718,41 @@ export function LiveCity({
     const hit = (wx: number, wy: number) => {
       let best: Lot | null = null;
       for (const l of world.lots) {
-        if (!l.hull || (!l.topic && !l.special)) continue;
+        if (!l.hull || (!l.topic && !l.special && !l.piece)) continue;
         if (inside(l.hull, wx, wy) && (!best || l.i + l.j > best.i + best.j)) best = l;
       }
       return best;
     };
     const down = (e: PointerEvent) => {
-      drag = { x: e.clientX, y: e.clientY, ox: s.ox, oy: s.oy, moved: false };
+      if (e.button === 2) return;
+      const b = bref.current;
+      const tool = b?.tool;
+      const paint = e.button === 0 && !!tool && !tool.moveId && paints(tool.def);
+      drag = { x: e.clientX, y: e.clientY, ox: s.ox, oy: s.oy, moved: false, paint };
       canvas.setPointerCapture(e.pointerId);
+      if (paint) {
+        const { wx, wy } = toWorld(e);
+        const { i, j } = tileAt(wx, wy);
+        drag.last = i * 4096 + j;
+        if (b!.canPlace(i, j)) b!.onTile(i, j);
+      }
     };
     const move = (e: PointerEvent) => {
+      const b = bref.current;
+      if (b?.tool) {
+        const { wx, wy } = toWorld(e);
+        const g = tileAt(wx, wy);
+        s.ghost = g;
+        canvas.style.cursor = "crosshair";
+        if (drag?.paint) {
+          const key = g.i * 4096 + g.j;
+          if (key !== drag.last) {
+            drag.last = key;
+            if (b.canPlace(g.i, g.j)) b.onTile(g.i, g.j);
+          }
+          return;
+        }
+      } else s.ghost = null;
       if (drag) {
         const dx = e.clientX - drag.x;
         const dy = e.clientY - drag.y;
@@ -1514,18 +1764,33 @@ export function LiveCity({
           return;
         }
       }
+      if (b?.tool) return;
       const { mx, my, wx, wy } = toWorld(e);
       const l = hit(wx, wy);
       setHover((h) => (l ? { lot: l, x: mx, y: my } : h ? null : h));
-      canvas.style.cursor = l?.topic && l.topic.id > 0 ? "pointer" : drag ? "grabbing" : "grab";
+      canvas.style.cursor = (l?.topic && l.topic.id > 0) || (b && l?.piece) ? "pointer" : drag ? "grabbing" : "grab";
     };
     const up = (e: PointerEvent) => {
-      if (drag && !drag.moved) {
-        const { wx, wy } = toWorld(e);
-        const l = hit(wx, wy);
-        if (l?.topic && l.topic.id > 0) onPick?.(l.topic.id);
+      const b = bref.current;
+      if (drag && !drag.moved && !drag.paint) {
+        const { mx, my, wx, wy } = toWorld(e);
+        if (b?.tool) {
+          const { i, j } = tileAt(wx, wy);
+          if (b.canPlace(i, j)) b.onTile(i, j);
+        } else if (b) {
+          const l = hit(wx, wy);
+          b.onPiece(l?.piece?.id ?? null, mx, my);
+        } else {
+          const l = hit(wx, wy);
+          if (l?.topic && l.topic.id > 0) onPick?.(l.topic.id);
+        }
       }
       drag = null;
+    };
+    const ctxmenu = (e: MouseEvent) => {
+      if (!bref.current) return;
+      e.preventDefault();
+      bref.current.onCancel();
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -1535,15 +1800,22 @@ export function LiveCity({
       s.oy = my - ((my - s.oy) * nz) / s.z;
       s.z = nz;
     };
-    const leave = () => setHover(null);
-    const dbl = () => (s.fitted = false);
+    const leave = () => {
+      setHover(null);
+      s.ghost = null;
+    };
+    const dbl = () => {
+      if (!bref.current?.tool) s.fitted = false;
+    };
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointerleave", leave);
     canvas.addEventListener("wheel", wheel, { passive: false });
     canvas.addEventListener("dblclick", dbl);
+    canvas.addEventListener("contextmenu", ctxmenu);
     return () => {
+      canvas.removeEventListener("contextmenu", ctxmenu);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
@@ -1553,10 +1825,10 @@ export function LiveCity({
     };
   }, [world, onPick]);
 
-  const tip = hover ? describe(hover.lot, world) : null;
+  const tip = hover && !builder?.tool ? describe(hover.lot, world, !!builder) : null;
 
   return (
-    <div ref={wrap} className="relative overflow-hidden rounded-xl bg-[#1c1b19]" style={{ height }}>
+    <div ref={wrap} className="relative overflow-hidden rounded-xl bg-[#1c1b19]" style={{ height: fill ? "100%" : height }}>
       <canvas ref={cv} className="block touch-none select-none" style={{ cursor: "grab" }} />
       <div className="absolute right-2 top-2 flex gap-0.5 rounded-lg bg-black/40 p-0.5 text-[0.78rem] backdrop-blur">
         {(
@@ -1602,7 +1874,20 @@ function inside(pts: [number, number][], x: number, y: number) {
   return r;
 }
 
-function describe(l: Lot, w: World) {
+function describe(l: Lot, w: World, building = false) {
+  if (l.piece && l.def) {
+    const d = l.def;
+    const kind = d.draw.as === "building" ? `${d.name} · ${STAGES[l.piece.stage] ?? ""}` : d.name;
+    const t = l.topic;
+    const lines: string[] = [];
+    if (t) {
+      lines.push(`${t.done_count} erledigt · ~${Math.round(t.hours)} Std.`);
+      if (t.open_count) lines.push(`${t.open_count} offen, der Kran dreht sich`);
+      if (t.overdue) lines.push(`${t.overdue} überfällig, die Feuerwehr kommt`);
+    }
+    if (building) lines.push("Klicken zum Ausbauen, Verschieben oder Widmen");
+    return { title: t ? t.name : d.name, kind: t ? kind : d.draw.as === "building" ? STAGES[l.piece.stage] ?? "" : "", lines };
+  }
   if (l.special) {
     const m: Record<Special, { title: string; kind: string; lines: string[] }> = {
       feuerwache: { title: "Feuerwache", kind: "Rückt aus, wenn etwas überfällig ist", lines: [] },
