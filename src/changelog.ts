@@ -1,6 +1,16 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.11.0",
+    date: "2026-12-11",
+    items: [
+      "Strang-Ansicht: Doppelklick auf einen Ast (oder Klick auf einen Strang oben) zeigt ihn als ruhige Übersicht. Oben Pfad, Zahlen und ein Balken, wie viel geschafft ist, darunter je Unterast die Themen als Karten.",
+      "Auf den Karten stehen die nächsten offenen Punkte zum direkten Abhaken. Ein Klick auf eine Karte öffnet die Details, Esc oder „Workbench“ führt zurück zum Baum.",
+      "Umbenennen eines Asts geht jetzt über das Menü ⋯ am Kästchen.",
+      "Lange Themennamen im Auswahlfeld einer Aufgabe werden sauber abgeschnitten, statt aus dem Feld zu laufen.",
+    ],
+  },
+  {
     version: "0.10.1",
     date: "2026-12-11",
     items: [

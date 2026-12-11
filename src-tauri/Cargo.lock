@@ -2524,7 +2524,7 @@ dependencies = [
 
 [[package]]
 name = "mortel"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "keyring",
  "reqwest",
