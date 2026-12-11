@@ -1,4 +1,4 @@
-mod gemini;
+mod claude;
 pub mod mcp;
 mod secrets;
 
@@ -198,10 +198,10 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_exists,
             secrets::secret_delete,
-            gemini::gemini_generate,
+            claude::claude_generate,
             mcp::claude_status,
             mcp::claude_connect,
-            gemini::gemini_models,
+            claude::claude_models,
         ])
         .setup(|app| {
             // Infobereich (Tray)

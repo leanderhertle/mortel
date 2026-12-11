@@ -17,7 +17,7 @@ export const DEFAULTS = {
   areas: JSON.stringify(["Salesforce", "Schnittstellen", "Anwender-Support", "Doku", "IT allgemein"]),
   capture_shortcut: "Alt+Space",
   ai_enabled: "an",
-  ai_model: "gemini-flash-latest",
+  claude_model: "claude-opus-5-5",
   ai_auto_accept: "aus",
   sf_org_url: "",
   werk_start: "2026-11-05",

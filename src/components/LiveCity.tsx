@@ -331,6 +331,12 @@ const CROPS: [string, number][] = [
   ["acker_beeren", 0.9],
   ["acker_wein", 1.01],
 ];
+const FOREST = ["natur_nadelwald", "natur_laubwald", "natur_mischwald"];
+const CROP_NAMES = CROPS.map((c) => c[0]);
+/** Fertige Land-Kacheln je Stadt (damit Nachbarn nicht jedes Bild neu gewürfelt werden) */
+type LandTile = { name: string | null; trees: number; flip: boolean; conifer: number; h: number };
+const landCache = new WeakMap<object, Map<number, LandTile>>();
+const fieldCache = new WeakMap<object, Map<number, string | null>>();
 const NATURE = ["natur_laubwald", "natur_wiese", "natur_nadelwald", "natur_mischwald", "natur_eiche", "natur_obst", "natur_hecken", "natur_waldrand"];
 
 /* ---------------- Farben ---------------- */
@@ -877,6 +883,80 @@ export function LiveCity({
       const bot = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * sm(fx);
       return top + (bot - top) * sm(fy);
     };
+    /* ---- Regeln fürs Land rund um die Stadt ----
+       Äcker: nur in ganzen Höfen (6x4 Kacheln, vier Felder à 3x2), mit Abstand zur Stadt und nicht im Wald.
+              Jedes Feld hat eine Frucht, Nachbarfelder nie dieselbe.
+       Wald:  wo das Waldrauschen hoch ist. Waldkacheln und Baumgruppen, Waldrand außen herum.
+       Wiese: Blumenwiesen nur als zusammenhängende Flecken (eigene Blumenauswahl je Flecken),
+              sonst Gras mit einzelnen Bäumen, Eichen, Obstbäumen und Hecken.
+       Überall: zwei gleiche Kacheln liegen nie nebeneinander (auch nicht schräg). */
+    const lc = landCache.get(world) ?? new Map<number, LandTile>();
+    landCache.set(world, lc);
+    const fc = fieldCache.get(world) ?? new Map<number, string | null>();
+    fieldCache.set(world, fc);
+    const pickFrom = (opts: string[], seed: number, avoid: (string | null)[]) => {
+      const free = opts.filter((o) => !avoid.includes(o));
+      return free.length ? free[Math.floor(seed * free.length) % free.length] : null;
+    };
+    const isFarm = (ci: number, cj: number) => {
+      if (noise(ci / 2.2 + 90, cj / 2.2 + 33) < 0.6) return false;
+      const i0 = ci * 6, j0 = cj * 4;
+      if (noise((i0 + 3) / 6, (j0 + 2) / 6) > 0.6) return false; // Wald hat Vorrang
+      for (let a = -3; a <= 9; a++) for (let b = -3; b <= 7; b++) if (world.inside(i0 + a, j0 + b) || world.isRoad(i0 + a, j0 + b)) return false;
+      return true;
+    };
+    const fieldCrop = (fi: number, fj: number): string | null => {
+      const k = fi * 8192 + fj;
+      if (fc.has(k)) return fc.get(k)!;
+      let crop: string | null = null;
+      if (isFarm(Math.floor(fi / 2), Math.floor(fj / 2))) {
+        crop = pickFrom(CROP_NAMES, hash(fi * 131 + fj * 71 + 5), [fieldCrop(fi - 1, fj), fieldCrop(fi, fj - 1), fieldCrop(fi - 1, fj - 1), fieldCrop(fi - 1, fj + 1)]);
+      }
+      fc.set(k, crop);
+      return crop;
+    };
+    const landAt = (i: number, j: number): LandTile => {
+      const k = i * 8192 + j;
+      const hit = lc.get(k);
+      if (hit) return hit;
+      const h = hash(i * 7919 + j * 104729);
+      const conifer = noise(i / 9 + 40, j / 9 + 17);
+      const t: LandTile = { name: null, trees: 0, flip: h < 0.5, conifer, h };
+      lc.set(k, t); // vorläufig, falls sich Nachbarn gegenseitig fragen
+      if (world.inside(i, j) || world.isRoad(i, j)) return t;
+      const earlier = () => [landAt(i - 1, j).name, landAt(i, j - 1).name, landAt(i - 1, j - 1).name, landAt(i - 1, j + 1).name];
+      const crop = fieldCrop(Math.floor(i / 3), Math.floor(j / 2));
+      if (crop) {
+        t.name = crop;
+        t.flip = hash(Math.floor(i / 3) * 17 + Math.floor(j / 2) * 29) < 0.5; // ganzes Feld gleich ausgerichtet
+        return t;
+      }
+      const nearCity = cityWithin(i, j, 1);
+      const wood = noise(i / 6, j / 6);
+      const meadow = noise(i / 5 + 7, j / 5 + 3);
+      const h2 = hash(i * 3571 + j * 2953 + 11);
+      if (nearCity) {
+        if (h < 0.14) t.name = pickFrom(["natur_hecken", "natur_obst"], h2, earlier());
+        else t.trees = h < 0.55 ? 1 : 0;
+      } else if (wood > 0.64) {
+        if (h < 0.45) t.name = pickFrom(FOREST, conifer < 0.4 ? h2 * 0.5 : 0.5 + h2 * 0.5, earlier());
+        if (!t.name) t.trees = 3 + (Math.floor(h * 10) % 2);
+      } else if (wood > 0.56) {
+        if (h < 0.3) t.name = pickFrom(["natur_waldrand", "natur_eiche"], h2 * 0.7, earlier());
+        if (!t.name) t.trees = 2;
+      } else if (meadow > 0.6) {
+        // Blumenwiese: jeder Flecken hat seine 4 Blumen, gemischt
+        const ps = Math.floor(hash(Math.floor(i / 9) * 61 + Math.floor(j / 9) * 37) * FLOWERS.length);
+        const palette = [0, 1, 2, 3].map((n) => FLOWERS[(ps + n * 3) % FLOWERS.length]);
+        const av = earlier();
+        if (meadow > 0.64 || h < 0.5) t.name = pickFrom(palette, h2, av) ?? pickFrom(FLOWERS, h2, av);
+        if (!t.name && h > 0.85) t.trees = 1;
+      } else {
+        if (h < 0.07) t.name = pickFrom(["natur_eiche", "natur_obst", "natur_hecken", "natur_wiese"], h2, earlier());
+        else t.trees = h < 0.3 ? 1 : h < 0.36 ? 2 : 0;
+      }
+      return t;
+    };
     const useSprites = () => ready(sprite("strasse2_gerade")) && ready(sprite("strasse2_kreuzung"));
 
     const draw = () => {
@@ -948,36 +1028,13 @@ export function LiveCity({
             const col = l.special === "platz" ? C.plaza : l.topic || l.special ? C.lot : l.seed < 0.5 ? C.grass : C.grass2;
             poly(ctx, d, mix(col, 1, dark), mix(C.ground, 1, dark));
           } else {
-            // Land rundum: Wald- und Wiesenkacheln, dazwischen einzelne Bäume verschiedener Arten
-            const h = hash(i * 7919 + j * 104729);
-            const wood = noise(i / 6, j / 6);
-            const conifer = noise(i / 9 + 40, j / 9 + 17);
-            const nearCity = world.inside(i + 1, j) || world.inside(i, j + 1) || world.inside(i - 1, j) || world.inside(i, j - 1) || world.isRoad(i + 1, j) || world.isRoad(i, j + 1) || world.isRoad(i - 1, j) || world.isRoad(i, j - 1);
-            let name: string | null = null;
-            let trees = 0;
-            let flipT = h < 0.5;
-            const farm = noise(i / 8 + 90, j / 8 + 33);
-            const bloom = FLOWERS[Math.floor(noise(i / 5 + 7, j / 5 + 3) * 2.2 * FLOWERS.length) % FLOWERS.length];
-            if (nearCity) {
-              if (h < 0.3) name = bloom;
-              else if (h < 0.42) name = h < 0.36 ? "natur_hecken" : "natur_obst";
-              else trees = h < 0.7 ? 1 : 0;
-            } else if (wood > 0.64) {
-              if (h < 0.45) name = conifer < 0.4 ? "natur_nadelwald" : conifer < 0.7 ? "natur_laubwald" : "natur_mischwald";
-              else trees = 3 + (Math.floor(h * 10) % 2);
-            } else if (wood > 0.54) {
-              if (h < 0.25) name = "natur_waldrand";
-              else trees = 2;
-            } else if (farm > 0.56 && !cityWithin(i, j, 3)) {
-              // Äcker: immer ein paar Kacheln am Stück mit derselben Frucht
-              const plot = hash(Math.floor(i / 3) * 131 + Math.floor(j / 2) * 71 + 5);
-              name = CROPS.find((c) => plot < c[1])![0];
-              flipT = hash(Math.floor(i / 3) * 17 + Math.floor(j / 2) * 29) < 0.5;
-            } else {
-              if (h < 0.38) name = bloom;
-              else if (h < 0.44) name = h < 0.41 ? "natur_eiche" : "natur_obst";
-              else trees = h < 0.62 ? 1 : h < 0.68 ? 2 : 0;
-            }
+            // Land rundum nach Regeln (siehe landAt)
+            const t = landAt(i, j);
+            const name = t.name;
+            const trees = t.trees;
+            const flipT = t.flip;
+            const h = t.h;
+            const conifer = t.conifer;
             if (name) {
               const sp = gfx ? sprite(name) : null;
               if (sp && ready(sp)) land.push([i, j, flipT ? 0.25 : 0.75, name]);

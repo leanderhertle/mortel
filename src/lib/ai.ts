@@ -10,7 +10,7 @@ import { changed } from "./store";
 import { isTauri } from "./utils";
 import type { Settings } from "./settings";
 
-export const AI_KEY_NAME = "gemini_api_key";
+export const AI_KEY_NAME = "anthropic_api_key";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -23,10 +23,37 @@ export async function hasKey(): Promise<boolean> {
 }
 export const setKey = (value: string) => invoke<void>("secret_set", { name: AI_KEY_NAME, value });
 export const deleteKey = () => invoke<void>("secret_delete", { name: AI_KEY_NAME });
-export const listModels = () => invoke<string[]>("gemini_models");
+export const listModels = () => invoke<string[]>("claude_models");
 
-export function generate(model: string, system: string, prompt: string, schema?: object) {
-  return invoke<string>("gemini_generate", { model, system, prompt, schema: schema ?? null });
+/** Mortel-Schemas (Großbuchstaben-Typen, nullable) → JSON Schema für Claudes strukturierte Ausgabe.
+ *  Jedes Objekt: alle Felder sind Pflicht (optionale dürfen null sein), keine weiteren Felder. */
+export function toJsonSchema(node: any): any {
+  if (!node || typeof node !== "object") return node;
+  const out: any = {};
+  const t = typeof node.type === "string" ? node.type.toLowerCase() : undefined;
+  if (t) out.type = t;
+  if (node.description) out.description = node.description;
+  if (node.enum) out.enum = node.enum;
+  if (t === "object") {
+    out.properties = {};
+    for (const [k, v] of Object.entries(node.properties ?? {})) out.properties[k] = toJsonSchema(v);
+    out.required = Object.keys(out.properties);
+    out.additionalProperties = false;
+  }
+  if (t === "array") out.items = toJsonSchema(node.items ?? { type: "STRING" });
+  if (node.nullable) {
+    const { description, ...rest } = out;
+    return description ? { description, anyOf: [rest, { type: "null" }] } : { anyOf: [rest, { type: "null" }] };
+  }
+  return out;
+}
+
+const DEFAULT_MODEL = "claude-opus-5-5";
+
+/** Fragt Claude. Mit `schema` kommt garantiert JSON in dieser Form zurück. */
+export function generate(model: string, system: string, prompt: string, schema?: object, effort?: "low" | "medium" | "high") {
+  const m = model?.startsWith("claude-") ? model : DEFAULT_MODEL;
+  return invoke<string>("claude_generate", { model: m, system, prompt, schema: schema ? toJsonSchema(schema) : null, effort: effort ?? null });
 }
 
 const SCHEMA = {
@@ -150,7 +177,7 @@ export async function structure(e: Entry, s: Settings): Promise<Suggestion> {
     `Notiz:`,
     e.original,
   ].join("\n");
-  const raw = await generate(s.ai_model, SYSTEM + TREE_RULES, prompt, SCHEMA);
+  const raw = await generate(s.claude_model, SYSTEM + TREE_RULES, prompt, SCHEMA);
   const j = JSON.parse(raw) as Partial<Suggestion>;
   const path = tree && j.path?.length && tree.strands.some((n) => n.toLowerCase() === j.path![0].trim().toLowerCase()) ? j.path.map((x) => x.trim()).filter(Boolean).slice(0, 5) : null;
   const valid = j.topic_id && list.some((t) => t.id === j.topic_id) ? j.topic_id : null;
@@ -280,7 +307,7 @@ export async function organizeTopics(s: Settings) {
 - Höchstens 8 Hauptordner, z. B. Hardware, Software, Installation, Implementierung, Salesforce, Schnittstellen, Support, Doku. Übernimm bisherige Bereiche, wenn sie sinnvoll sind.
 - Unterordner sind Arten von Arbeit (z. B. "PC-Installation", "Flows", "Berechtigungen", "Datenqualität", "Setup-Änderungen"). Fasse ähnliche Themen im selben Unterordner zusammen, keine Unterordner mit nur leicht anderem Namen.
 - Gib für jedes Thema genau einen Eintrag zurück. Deutsch.`;
-  const raw = await generate(s.ai_model, system, prompt, ORDER_SCHEMA);
+  const raw = await generate(s.claude_model, system, prompt, ORDER_SCHEMA);
   const j = JSON.parse(raw) as { topics: { id: number; category: string; subcategory?: string | null }[] };
   const before: { id: number; area: string | null }[] = [];
   for (const r of j.topics ?? []) {
@@ -310,7 +337,7 @@ export const parseSuggestion = (e: Entry): Suggestion | null => {
 /** Kurze Zusammenfassung für den Tagesabschluss. */
 export async function summarizeDay(s: Settings, lines: string[]) {
   return generate(
-    s.ai_model,
+    s.claude_model,
     "Fasse Leanders Arbeitstag in 3 bis 5 kurzen, freundlichen Sätzen auf Deutsch zusammen. Sachlich, ohne Floskeln, in der Du-Form. Hebe hervor, was geschafft wurde, und nenne offene Punkte für morgen.",
     lines.join("\n"),
   );
@@ -358,7 +385,7 @@ Stelle bis zu ${max} Fragen, deren Antworten bei vielen seiner Aufgaben helfen: 
 - Nichts, was das Wissen oder die offenen Fragen schon abdecken.
 - Gib die passende Aufgaben-id und Thema-id an, aus der die Frage entstanden ist.
 - "why": halber Satz, wobei die Antwort künftig hilft.`;
-  const raw = await generate(s.ai_model, system, prompt, QUESTIONS_SCHEMA);
+  const raw = await generate(s.claude_model, system, prompt, QUESTIONS_SCHEMA);
   const j = JSON.parse(raw) as { questions: { question: string; why?: string | null; topic_id?: number | null; task_id?: number | null }[] };
   let n = 0;
   for (const qq of (j.questions ?? []).slice(0, max)) {
@@ -427,7 +454,7 @@ export async function askMortel(question: string, s: Settings): Promise<AskAnswe
   ].join("\n");
   const system = `Du bist Mortel, Leanders Arbeits-Gedächtnis. Beantworte seine Frage kurz und konkret auf Deutsch, in der Du-Form, nur aus den gegebenen Daten (Wissen, Aufgaben, Themen, Notizen). Stichpunkte mit "• " sind gut. Nenne Fristen. Wenn etwas laut Wissen wichtig ist, schreibe "Pass auf: ...".
 Wenn die Daten die Frage nicht beantworten, sag das ehrlich in einem Satz und setze known auf false. Erfinde nichts.`;
-  const raw = await generate(s.ai_model, system, prompt, {
+  const raw = await generate(s.claude_model, system, prompt, {
     type: "OBJECT",
     properties: { answer: { type: "STRING" }, known: { type: "BOOLEAN" } },
     required: ["answer", "known"],
@@ -528,7 +555,7 @@ export async function planDay(s: Settings, fixed: { title: string | null; start:
 - Blöcke 15 bis 120 Minuten, auf 15 Minuten gerundet. Höchstens 70 Prozent der Zeit verplanen, Puffer lassen. Mittagspause um 12 Uhr, 30 Minuten, falls in der Zeit.
 - Nutze das Wissen für Hinweise ("Pass auf: ...").
 - Keine Überschneidungen in lane 0. Deutsch.`;
-  const raw = await generate(s.ai_model, system, prompt, PLAN_SCHEMA);
+  const raw = await generate(s.claude_model, system, prompt, PLAN_SCHEMA);
   const j = JSON.parse(raw) as PlanProposal;
   const ids = new Set(open.map((t) => t.id));
   return {
@@ -607,7 +634,7 @@ export async function assessLage(s: Settings): Promise<Lage> {
 - combos: bis zu 5 Gruppen von Themen, die man in einem Rutsch erledigen kann (gleiches System, gleicher Ort, gleiche Person, gleicher Deployment-Schritt). Nur echte Treffer.
 - parallel: bis zu 5 Hinweise, was nebenher geht, z. B. "Testrechner: Installation läuft lange, währenddessen kannst du im Flow Angebotsfreigabe weitermachen" oder "Lizenz für X fehlt noch, solange kannst du Y vorbereiten".
 - Kurz, konkret, Deutsch, Du-Form.`;
-  const raw = await generate(s.ai_model, system, prompt, LAGE_SCHEMA);
+  const raw = await generate(s.claude_model, system, prompt, LAGE_SCHEMA);
   const j = JSON.parse(raw) as { topics: { id: number; phase: Phase; blocker?: string | null }[] } & Omit<Lage, "at">;
   const ids = new Set(list.map((t) => t.id));
   for (const r of j.topics ?? []) {
@@ -658,7 +685,7 @@ export async function sortIntoTree(s: Settings, all = false) {
 - Darunter 1 bis 3 Äste: zuerst das System oder der Bereich (z. B. "Salesforce", "proALPHA", "PCs", "Drucker", "Server"), dann wenn sinnvoll die Art der Arbeit (z. B. "Wartung", "Features", "Berechtigungen"). Nutze vorhandene Äste, fasse Ähnliches zusammen, keine Äste mit nur leicht anderem Namen.
 - Richte dich stark danach, wie Leander selbst umsortiert hat.
 - Für jedes Thema genau ein Eintrag. Deutsch.`;
-  const raw = await generate(s.ai_model, system, prompt, TREE_SCHEMA);
+  const raw = await generate(s.claude_model, system, prompt, TREE_SCHEMA);
   const j = JSON.parse(raw) as { topics: { id: number; path: string[] }[] };
   const nodeList: TreeNode[] = await nodes.list();
   const before: { id: number; node_id: number | null }[] = [];

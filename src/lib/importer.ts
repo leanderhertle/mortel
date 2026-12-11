@@ -255,7 +255,7 @@ is_win nur für wirklich große Erfolge (z. B. ein Projekt abgeschlossen, eine k
     "Text:",
     text,
   ].join("\n");
-  const raw = await generate(s.ai_model, system, prompt, SCHEMA);
+  const raw = await generate(s.claude_model, system, prompt, SCHEMA);
   const j = JSON.parse(raw) as { items: BackfillItem[] };
   return (j.items ?? [])
     .filter((x) => x.title?.trim())

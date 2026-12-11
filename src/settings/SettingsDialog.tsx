@@ -355,7 +355,7 @@ function Ai() {
       </Row>
       <Row title="Modell" sub="Flash ist schnell und günstig">
         <div className="flex items-center gap-2">
-          <Input list="gemini-models" value={s.ai_model} onChange={(e) => set("ai_model", e.target.value)} className="h-8 w-[230px]" />
+          <Input list="gemini-models" value={s.claude_model} onChange={(e) => set("claude_model", e.target.value)} className="h-8 w-[230px]" />
           <datalist id="gemini-models">
             {models.map((m) => (
               <option key={m} value={m} />
@@ -370,7 +370,7 @@ function Ai() {
           onClick={async () => {
             setTest("Teste …");
             try {
-              const r = await generate(s.ai_model, "Antworte mit genau einem Wort.", "Sag Hallo auf Deutsch.");
+              const r = await generate(s.claude_model, "Antworte mit genau einem Wort.", "Sag Hallo auf Deutsch.");
               setTest("✓ Gemini antwortet: " + r.trim().slice(0, 40));
             } catch (e) {
               setTest("✗ " + String(e));

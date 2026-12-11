@@ -1,4 +1,4 @@
-//! Geheimnisse (z. B. Gemini-API-Schlüssel) liegen in der Windows-Anmeldeinformationsverwaltung,
+//! Geheimnisse (z. B. Claude-API-Schlüssel) liegen in der Windows-Anmeldeinformationsverwaltung,
 //! nie in der Datenbank und nie im Klartext auf der Platte.
 
 const SERVICE: &str = "Mortel";

@@ -124,12 +124,12 @@ export async function analyzeChunk(text: string, s: Settings, knownTopics: strin
   ].join("\n");
   let raw: string;
   try {
-    raw = await generate(s.ai_model, SYSTEM, prompt, SCHEMA);
+    raw = await generate(s.claude_model, SYSTEM, prompt, SCHEMA);
   } catch (e) {
     // Zu viele Anfragen auf einmal (kostenloser Schlüssel): kurz warten, einmal nochmal
     if (!/429|RESOURCE_EXHAUSTED|quota|überlastet|503/i.test(String(e))) throw e;
     await new Promise((r) => setTimeout(r, 25000));
-    raw = await generate(s.ai_model, SYSTEM, prompt, SCHEMA);
+    raw = await generate(s.claude_model, SYSTEM, prompt, SCHEMA);
   }
   const j = JSON.parse(raw) as { strands: HandoffStrand[] };
   const okDate = (d: string | null | undefined) => (/^\d{4}-\d{2}-\d{2}$/.test(d ?? "") && d! <= dayKey() ? d! : null);
@@ -162,12 +162,12 @@ const okDay = (d: string | null | undefined) => (/^\d{4}-\d{2}-\d{2}$/.test(d ??
 
 async function generateRetry(s: Settings, system: string, prompt: string, schema: object) {
   try {
-    return await generate(s.ai_model, system, prompt, schema);
+    return await generate(s.claude_model, system, prompt, schema);
   } catch (e) {
     // Zu viele Anfragen auf einmal (kostenloser Schlüssel): kurz warten, einmal nochmal
     if (!/429|RESOURCE_EXHAUSTED|quota|überlastet|503/i.test(String(e))) throw e;
     await new Promise((r) => setTimeout(r, 25000));
-    return await generate(s.ai_model, system, prompt, schema);
+    return await generate(s.claude_model, system, prompt, schema);
   }
 }
 
