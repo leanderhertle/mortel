@@ -9,6 +9,7 @@ import { isInside, nodePath, nodes, PATH_SEP, placements, setTopicNode, setTopic
 import { useSettings } from "@/lib/settings";
 import { useLocal, useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { StrandView } from "./StrandView";
 
 /* Workbench: Leanders Arbeit als Baum auf einer unendlichen Fläche.
  * Oben seine Stränge, darunter Äste, unten die Themen. Kästchen bekommen beim Drüberfahren
@@ -251,6 +252,7 @@ export function Workbench() {
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [newStrand, setNewStrand] = useState("");
+  const [focus, setFocus] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitted = useRef(false);
 
@@ -308,6 +310,7 @@ export function Workbench() {
     const el = box.current;
     if (!el) return;
     const w = (e: WheelEvent) => {
+      if (focus) return; // in der Strang-Ansicht scrollt das Mausrad normal
       e.preventDefault();
       zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
     };
@@ -571,9 +574,9 @@ export function Workbench() {
       <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[0.88rem] text-mute">
         <span className="mr-1">Deine Stränge:</span>
         {strands.map((n) => (
-          <span key={n.id} className="rounded-full bg-hover px-2.5 py-0.5 text-ink">
+          <button key={n.id} onClick={() => setFocus(n.id)} title="Strang-Ansicht öffnen" className={cn("rounded-full px-2.5 py-0.5 text-ink hover:bg-press", focus === n.id ? "bg-press ring-1 ring-acc/60" : "bg-hover")}>
             {n.name}
-          </span>
+          </button>
         ))}
         <Popover
           trigger={
@@ -706,6 +709,7 @@ export function Workbench() {
                   if (name.trim()) await nodes.rename(it.id, name);
                 }}
                 onEdit={() => setEditing(it.id)}
+                onOpen={() => setFocus(it.id)}
                 onAdd={() => addChild(it.id)}
                 onRemove={() => removeNode(all.find((n) => n.id === it.id)!)}
               />
@@ -726,6 +730,10 @@ export function Workbench() {
         </div>
 
         {!strands.length && data && <StrandStart onAdd={addStrand} />}
+
+        {focus && data && all.some((n) => n.id === focus) && (
+          <StrandView nodeId={focus} all={all} topics={data.topics} open={data.open} onOpen={setFocus} onClose={() => setFocus(null)} />
+        )}
 
         {picked.size > 0 && (
           <div
@@ -784,6 +792,7 @@ function NodeBox({
   onBodyDown,
   onRename,
   onEdit,
+  onOpen,
   onAdd,
   onRemove,
 }: {
@@ -798,6 +807,7 @@ function NodeBox({
   onBodyDown: (e: RPointerEvent) => void;
   onRename: (name: string) => void;
   onEdit: () => void;
+  onOpen: () => void;
   onAdd: () => void;
   onRemove: () => void;
 }) {
@@ -821,7 +831,7 @@ function NodeBox({
         />
       </svg>
       {/* Körper */}
-      <div onPointerDown={onBodyDown} onDoubleClick={onEdit} className="absolute inset-x-0 top-0 grid cursor-move place-items-center px-3 text-center" style={{ height: it.h }}>
+      <div onPointerDown={onBodyDown} onDoubleClick={onOpen} title="Doppelklick: Strang-Ansicht" className="absolute inset-x-0 top-0 grid cursor-move place-items-center px-3 text-center" style={{ height: it.h }}>
         <div className="min-w-0">
           {editing ? (
             <input
@@ -863,6 +873,7 @@ function NodeBox({
             </button>
           }
           items={[
+            { label: "Ansicht öffnen", icon: <Maximize size={14} />, onSelect: onOpen },
             { label: "Neuer Ast darunter", icon: <Plus size={14} />, onSelect: onAdd },
             { label: "Umbenennen", icon: <Pencil size={14} />, onSelect: onEdit },
             "sep",

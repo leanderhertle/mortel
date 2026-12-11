@@ -131,9 +131,11 @@ export function Select<V extends string>({
 }) {
   return (
     <S.Root value={value || undefined} onValueChange={(v) => onChange(v as V)}>
-      <S.Trigger className={cn("inline-flex h-8 items-center justify-between gap-2 rounded-lg border border-line bg-side px-2.5 text-[0.9rem] text-ink outline-none data-[placeholder]:text-dim", className)}>
-        <S.Value placeholder={placeholder} />
-        <S.Icon>
+      <S.Trigger className={cn("inline-flex h-8 min-w-0 max-w-full items-center justify-between gap-2 rounded-lg border border-line bg-side px-2.5 text-[0.9rem] text-ink outline-none data-[placeholder]:text-dim", className)}>
+        <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
+          <S.Value placeholder={placeholder} />
+        </span>
+        <S.Icon className="shrink-0">
           <ChevronDown size={14} className="text-dim" />
         </S.Icon>
       </S.Trigger>

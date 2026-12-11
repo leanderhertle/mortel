@@ -845,3 +845,11 @@ export async function workbenchData() {
   ]);
   return { nodes: ns, topics: tops, open };
 }
+
+/** Erledigte Aufgaben je Thema: insgesamt und seit Montag (für die Strang-Ansicht) */
+export async function doneByTopic(weekStart: string) {
+  return q<{ topic_id: number; total: number; week: number }>(
+    "SELECT topic_id, count(*) AS total, sum(CASE WHEN done_at >= $1 THEN 1 ELSE 0 END) AS week FROM tasks WHERE done_at IS NOT NULL AND topic_id IS NOT NULL GROUP BY topic_id",
+    [weekStart],
+  );
+}
