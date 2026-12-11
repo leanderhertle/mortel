@@ -158,7 +158,7 @@ export function Select<V extends string>({
 }
 
 /* Menü */
-export function Menu({ trigger, items }: { trigger: ReactNode; items: ({ label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode } | "sep")[] }) {
+export function Menu({ trigger, items, footer }: { trigger: ReactNode; items: ({ label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode } | "sep")[]; footer?: ReactNode }) {
   return (
     <M.Root>
       <M.Trigger asChild>{trigger}</M.Trigger>
@@ -181,6 +181,7 @@ export function Menu({ trigger, items }: { trigger: ReactNode; items: ({ label: 
               </M.Item>
             ),
           )}
+          {footer}
         </M.Content>
       </M.Portal>
     </M.Root>

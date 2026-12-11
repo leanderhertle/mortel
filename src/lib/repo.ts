@@ -719,6 +719,7 @@ export interface TreeNode {
   collapsed: number;
   dx?: number;
   dy?: number;
+  color?: string | null;
 }
 
 /** Pfad eines Knotens als Namen, vom Strang abwärts */
@@ -772,6 +773,10 @@ export const nodes = {
       }
     }
     return cur;
+  },
+  async setColor(id: number, color: string | null) {
+    await x("UPDATE nodes SET color = $1 WHERE id = $2", [color, id]);
+    changed();
   },
   async rename(id: number, name: string) {
     await x("UPDATE nodes SET name = $1 WHERE id = $2", [name.trim(), id]);

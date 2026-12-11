@@ -35,6 +35,8 @@ interface NodeItem extends Box {
   collapsed: boolean;
   hasKids: boolean;
   overdue: boolean;
+  color: string | null; // eigene oder geerbte Farbe
+  ownColor: boolean;
 }
 interface LeafItem extends Box {
   kind: "leaf";
@@ -44,7 +46,19 @@ interface LeafItem extends Box {
 }
 interface Edge {
   d: string;
+  color: string | null;
 }
+
+/** Farben für die Umrandung von Strängen und Ästen */
+export const NODE_COLORS: { c: string; name: string }[] = [
+  { c: "#d97757", name: "Terrakotta" },
+  { c: "#d4a95a", name: "Sand" },
+  { c: "#93ad6c", name: "Oliv" },
+  { c: "#5fa8a3", name: "Petrol" },
+  { c: "#6f98d0", name: "Blau" },
+  { c: "#a08ad0", name: "Lavendel" },
+  { c: "#cf7d98", name: "Rosé" },
+];
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 function textW(t: string, font: string) {
@@ -68,12 +82,9 @@ function elbow(x1: number, y1: number, x2: number, y2: number, midY: number) {
 function blobPath(w: number, h: number, t: number) {
   const r = 12;
   const cx = w / 2;
-  const rr = 13; // Radius unten an der Lasche
-  const F = 26 * t; // wie weit die Flanke ausläuft
-  const D = 26 * t; // wie tief die Lasche reicht
-  const ry = Math.max(0.01, rr * t);
-  const ys = h + D - ry;
-  return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + rr + F} C${cx + rr + F * 0.35} ${h} ${cx + rr} ${h + (ys - h) * 0.25} ${cx + rr} ${ys} A${rr} ${ry} 0 0 1 ${cx - rr} ${ys} C${cx - rr} ${h + (ys - h) * 0.25} ${cx - rr - F * 0.35} ${h} ${cx - rr - F} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
+  const W = Math.min(46, w / 2 - r); // halbe Breite der flachen Wölbung
+  const D = 13 * t; // wie weit sie nach unten aufgeht
+  return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + W} C${cx + W * 0.5} ${h} ${cx + W * 0.55} ${h + D} ${cx} ${h + D} C${cx - W * 0.55} ${h + D} ${cx - W * 0.5} ${h} ${cx - W} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
 }
 
 /** Verbindung von einem Kasten (Mitte unten) zu einem Kind (Mitte oben) */
@@ -167,6 +178,7 @@ function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
   const edges: Edge[] = [];
   const place = (t: T, left: number, ox: number, oy: number, parent: NodeItem | null) => {
     const id = t.node?.id ?? 0;
+    const color = t.node?.color || parent?.color || null;
     // eigener Versatz (frei verschoben) plus der von oben geerbte
     let dx = ox + (t.node?.dx ?? 0);
     let dy = oy + (t.node?.dy ?? 0);
@@ -193,9 +205,11 @@ function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
       collapsed,
       hasKids: ch.length > 0 || lv.length > 0,
       overdue: s.overdue,
+      color,
+      ownColor: !!t.node?.color,
     };
     items.push(me);
-    if (parent) edges.push({ d: conn(parent.x + parent.w / 2, parent.y + parent.h, me.x + me.w / 2, me.y) });
+    if (parent) edges.push({ d: conn(parent.x + parent.w / 2, parent.y + parent.h, me.x + me.w / 2, me.y), color });
     const cw = t.children.reduce((a, c) => a + ("sw" in c ? c.sw : c.w), 0) + GAP_X * Math.max(0, t.children.length - 1);
     let x = cx - cw / 2;
     const cy = levelY[t.level + 1];
@@ -211,7 +225,7 @@ function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
             lx += pv.dx;
             ly += pv.dy;
           }
-          edges.push({ d: leafConn(me.x + me.w / 2, me.y + me.h, lx, ly + LEAF_H / 2) });
+          edges.push({ d: leafConn(me.x + me.w / 2, me.y + me.h, lx, ly + LEAF_H / 2), color });
           const ks = openOf.get(tp.id) ?? [];
           items.push({ kind: "leaf", topic: tp, open: ks.length, overdue: ks.some((k) => k.due && k.due < today), x: lx, y: ly, w: c.w - LEAF_INDENT, h: LEAF_H });
         });
@@ -642,11 +656,11 @@ export function Workbench() {
         <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
             {edges.map((e, i) => (
-              <path key={i} d={e.d} fill="none" stroke="#55534e" strokeWidth={1.4} strokeLinejoin="round" />
+              <path key={i} d={e.d} fill="none" stroke={e.color ?? "#55534e"} strokeOpacity={e.color ? 0.55 : 1} strokeWidth={1.4} strokeLinejoin="round" />
             ))}
             {linkFrom && pt && (
               <path
-                d={`M${linkFrom.x + linkFrom.w / 2} ${linkFrom.y + linkFrom.h + 30} L${pt.x} ${pt.y}`}
+                d={`M${linkFrom.x + linkFrom.w / 2} ${linkFrom.y + linkFrom.h + 12} L${pt.x} ${pt.y}`}
                 fill="none"
                 stroke="var(--acc)"
                 strokeWidth={1.8 / view.k}
@@ -712,6 +726,7 @@ export function Workbench() {
                 onOpen={() => setFocus(it.id)}
                 onAdd={() => addChild(it.id)}
                 onRemove={() => removeNode(all.find((n) => n.id === it.id)!)}
+                onColor={(c) => nodes.setColor(it.id, c)}
               />
             ),
           )}
@@ -795,6 +810,7 @@ function NodeBox({
   onOpen,
   onAdd,
   onRemove,
+  onColor,
 }: {
   it: NodeItem;
   node: TreeNode;
@@ -810,6 +826,7 @@ function NodeBox({
   onOpen: () => void;
   onAdd: () => void;
   onRemove: () => void;
+  onColor: (c: string | null) => void;
 }) {
   const strand = it.level === 1;
   const t = hot ? 1 : 0;
@@ -826,8 +843,9 @@ function NodeBox({
         <path
           style={{ d: `path("${blobPath(it.w, it.h, t)}")`, transition: "d .22s cubic-bezier(.3,1.4,.5,1), fill .15s, stroke .15s" } as React.CSSProperties}
           fill={isTarget ? "#3a2c26" : strand ? "#30302e" : "#2e2e2c"}
-          stroke={lit ? "var(--acc)" : strand ? "#4a4844" : "#3d3c39"}
-          strokeWidth={lit ? 1.5 : 1.2}
+          stroke={lit ? "var(--acc)" : it.color ? it.color : strand ? "#4a4844" : "#3d3c39"}
+          strokeOpacity={lit || !it.color || it.ownColor ? 1 : 0.5}
+          strokeWidth={lit ? 1.5 : it.ownColor ? (strand ? 1.8 : 1.5) : 1.2}
         />
       </svg>
       {/* Körper */}
@@ -859,8 +877,8 @@ function NodeBox({
       <div
         onPointerDown={onTabDown}
         title={it.hasKids ? (it.collapsed ? "Aufklappen · ziehen zum Verbinden" : "Zuklappen · ziehen zum Verbinden") : "Neuer Ast · ziehen zum Verbinden"}
-        className="absolute grid cursor-pointer place-items-center rounded-full text-[18px] font-medium leading-none transition-opacity duration-200"
-        style={{ left: it.w / 2 - 15, top: it.h + 2, width: 30, height: 28, opacity: t, color: lit ? "var(--acc)" : "var(--color-ink)", pointerEvents: hot ? "auto" : "none" }}
+        className="absolute grid cursor-pointer place-items-center text-[15px] font-medium leading-none transition-opacity duration-200"
+        style={{ left: it.w / 2 - 30, top: it.h - 3, width: 60, height: 17, opacity: t, color: lit ? "var(--acc)" : "var(--color-ink)", pointerEvents: hot ? "auto" : "none" }}
       >
         {it.hasKids && !it.collapsed ? "−" : "+"}
       </div>
@@ -879,6 +897,30 @@ function NodeBox({
             "sep",
             { label: strand ? "Strang löschen" : "Ast löschen", icon: <Trash2 size={14} />, danger: true, onSelect: onRemove },
           ]}
+          footer={
+            <>
+              <div className="my-1 h-px bg-line" />
+              <div className="px-2.5 pb-1 pt-0.5 text-[0.75rem] text-dim">Farbe der Umrandung</div>
+              <div className="flex items-center gap-1.5 px-2.5 pb-1.5">
+                <button
+                  onClick={() => onColor(null)}
+                  title="Keine Farbe"
+                  className={cn("grid h-5 w-5 place-items-center rounded-full border border-line text-dim hover:text-ink", !node.color && "ring-2 ring-ink/70 ring-offset-1 ring-offset-pop")}
+                >
+                  <X size={11} />
+                </button>
+                {NODE_COLORS.map((c) => (
+                  <button
+                    key={c.c}
+                    onClick={() => onColor(c.c)}
+                    title={c.name}
+                    className={cn("h-5 w-5 rounded-full transition-transform hover:scale-110", node.color === c.c && "ring-2 ring-ink/70 ring-offset-1 ring-offset-pop")}
+                    style={{ background: c.c }}
+                  />
+                ))}
+              </div>
+            </>
+          }
         />
       </div>
     </div>
