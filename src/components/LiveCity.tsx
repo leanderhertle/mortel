@@ -223,12 +223,9 @@ function buildWorld(data: CityInput, perStone: number): World {
   plant.special = "kraftwerk";
   const rest = front.slice(4, front.length - 1);
 
-  // Themen: Bereiche mit dem meisten Aufwand zuerst, darin das Größte zuerst.
-  const areaHours = new Map<string, number>();
-  for (const t of topics) areaHours.set(t.area ?? "", (areaHours.get(t.area ?? "") ?? 0) + t.hours);
-  const ordered = [...topics].sort(
-    (a, b) => (areaHours.get(b.area ?? "") ?? 0) - (areaHours.get(a.area ?? "") ?? 0) || (a.area ?? "").localeCompare(b.area ?? "") || b.hours - a.hours,
-  );
+  // Viertel wie in einer echten Stadt: in der Mitte das Geschäftsviertel mit den
+  // Hochhäusern (große Themen), drumherum Läden und Betriebe, außen die Wohnviertel.
+  const ordered = [...topics].sort((a, b) => b.hours - a.hours || a.id - b.id);
   // Luft lassen: ein Teil der Grundstücke bleibt grün
   const slack = rest.length - ordered.length;
   let gaps = Math.floor(slack * 0.7);
@@ -319,6 +316,9 @@ function buildWorld(data: CityInput, perStone: number): World {
     post: { letters: helped, postmen: helped > 0 ? 1 + Math.min(2, Math.floor(helped / 12)) : 0 },
   };
 }
+
+const PARKS = ["park_teich", "park_brunnen", "park_pavillon", "park_spielplatz", "park_cafe", "park_wiese", "park_sport", "park_tor"];
+const NATURE = ["natur_laubwald", "natur_wiese", "natur_nadelwald", "natur_mischwald", "natur_eiche", "natur_obst", "natur_hecken", "natur_waldrand"];
 
 /* ---------------- Farben ---------------- */
 
@@ -673,7 +673,7 @@ export function LiveCity({
     const patrols = world.policeScore > 0 ? 1 : 0;
     for (let k = 0; k < patrols; k++) movers.push(drv("policecar", "#3d6db0", 0.4));
     // Bilder vorladen
-    for (const n of ["strasse_gerade", "strasse_kreuzung", "strasse_tkreuzung", "strasse_kurve", "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
+    for (const n of ["strasse_gerade", "strasse2_gerade", "strasse2_kreuzung", "strasse2_tkreuzung", "strasse2_kurve", ...PARKS, ...NATURE, "baum", "bank", "bank2", "blumenkasten", "muell", "laterne_alt", "p_bauarbeiter"]) sprite(n);
     for (const m of movers) if (m.sp) sprite(m.sp);
     for (const n of ["polizeiauto", "heli", "feuerwehrauto"]) sprite(n, false);
     for (const l of world.lots) if (l.line) sprite(l.line.endsWith("_hd") ? l.line : `${l.line}_${l.stage ?? 4}`);
@@ -815,9 +815,9 @@ export function LiveCity({
       }
       ctx.restore();
     };
-    const tile = (sp: Sprite, i: number, j: number, dark: number, flip: boolean) => {
+    const tile = (sp: Sprite, i: number, j: number, dark: number, flip: boolean, grow = 1.02) => {
       const m = sp.m;
-      const k = (TW * 1.02) / m.pw!;
+      const k = (TW * grow) / m.pw!;
       const [x, y] = P(i + 0.5, j + 0.5);
       blit(sp, x, y, m.cx! * k, m.py! * k, m.w * k, m.h * k, dark, flip);
     };
@@ -839,28 +839,6 @@ export function LiveCity({
       const [x, y] = P(fi, fj);
       blit(sp!, x, y, (sp!.m.w * k) / 2, sp!.m.h * k * 0.94, sp!.m.w * k, sp!.m.h * k, curDark, flip);
     };
-    /** Baum auf freiem Feld: das Baumbild ohne Gitter am Fuß, mit weichem Schatten */
-    const wildTree = (fi: number, fj: number, width: number) => {
-      const sp = sprite("baum");
-      if (!ready(sp)) return;
-      const cut = 77; // ab hier beginnt im Bild das Baumgitter
-      const k = (width * TW) / sp!.m.w;
-      const [x, y] = P(fi, fj);
-      const w = sp!.m.w * k;
-      const h = cut * k;
-      ctx.fillStyle = "rgba(40,60,20,0.25)";
-      ctx.beginPath();
-      ctx.ellipse(x + 2, y, w * 0.32, w * 0.14, 0, 0, Math.PI * 2);
-      ctx.fill();
-      const sw = sp!.day.naturalWidth;
-      const sh = (sp!.day.naturalHeight * cut) / sp!.m.h;
-      ctx.drawImage(sp!.day, 0, 0, sw, sh, x - w / 2, y - h, w, h);
-      if (curDark > 0.02 && sp!.night.complete && sp!.night.naturalWidth) {
-        ctx.globalAlpha = curDark;
-        ctx.drawImage(sp!.night, 0, 0, sw, sh, x - w / 2, y - h, w, h);
-        ctx.globalAlpha = 1;
-      }
-    };
     /** weiches Rauschen für Waldstücke */
     const noise = (x: number, y: number) => {
       const xi = Math.floor(x);
@@ -873,7 +851,7 @@ export function LiveCity({
       const bot = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * sm(fx);
       return top + (bot - top) * sm(fy);
     };
-    const useSprites = () => ready(sprite("strasse_gerade")) && ready(sprite("strasse_kreuzung"));
+    const useSprites = () => ready(sprite("strasse2_gerade")) && ready(sprite("strasse2_kreuzung"));
 
     const draw = () => {
       const dark = s.mode === "tag" ? 0 : s.mode === "nacht" ? 1 : darknessAt(new Date());
@@ -911,7 +889,7 @@ export function LiveCity({
       vj0 = Math.floor(vj0) - 2;
       vi1 = Math.ceil(vi1) + 4;
       vj1 = Math.ceil(vj1) + 4;
-      const land: [number, number, number][] = [];
+      const land: [number, number, number, string][] = [];
 
       // Boden: Erdkante unten, dann Kacheln von hinten nach vorne
       const gfx = useSprites();
@@ -924,15 +902,16 @@ export function LiveCity({
           if (world.isRoad(i, j)) {
             const a = world.arms(i, j);
             const n = +a.pi + +a.mi + +a.pj + +a.mj;
-            let name = "strasse_kreuzung";
+            let name = "strasse2_kreuzung";
             let flip = false;
-            if (n === 4) name = "strasse_kreuzung";
+            if (n === 4) name = "strasse2_kreuzung";
             else if (n === 3) {
-              name = "strasse_tkreuzung";
+              name = "strasse2_tkreuzung";
               flip = !a.pi; // Bild: fehlt +j; gespiegelt: fehlt +i
-            } else if (a.pi && a.pj) name = "strasse_kurve";
+            } else if (a.pi && a.pj) name = "strasse2_kurve";
             else {
-              name = "strasse_gerade";
+              // ab und zu ein Zebrastreifen, sonst glatte Straße
+              name = hash(i * 31 + j * 17) < 0.08 ? "strasse_gerade" : "strasse2_gerade";
               flip = !(a.pi || a.mi); // Bild läuft entlang i
             }
             const sp = gfx ? sprite(name) : null;
@@ -944,11 +923,22 @@ export function LiveCity({
             poly(ctx, d, mix(col, 1, dark), mix(C.ground, 1, dark));
           } else {
             // Land: ab und zu ein Baum oder ein Grüppchen, nicht direkt an der Straße
+            // Land rundum: Wald, Wiesen, Obstbäume, Hecken als ganze Kacheln
             const h = hash(i * 7919 + j * 104729);
-            const nearRoad = world.isRoad(i + 1, j) || world.isRoad(i - 1, j) || world.isRoad(i, j + 1) || world.isRoad(i, j - 1);
-            const wood = noise(i / 5.5, j / 5.5);
-            const nearCity = world.inside(i + 1, j) || world.inside(i, j + 1) || world.inside(i - 1, j) || world.inside(i, j - 1);
-            if (!nearRoad && !nearCity && (wood > 0.68 ? h < 0.75 : h < 0.025)) land.push([i, j, h]);
+            const wood = noise(i / 6, j / 6);
+            const kind = noise(i / 9 + 40, j / 9 + 17);
+            const nearCity = world.inside(i + 1, j) || world.inside(i, j + 1) || world.inside(i - 1, j) || world.inside(i, j - 1) || world.isRoad(i + 1, j) || world.isRoad(i, j + 1);
+            let name: string;
+            if (nearCity) name = h < 0.5 ? "natur_wiese" : h < 0.75 ? "natur_hecken" : "natur_obst";
+            else if (wood > 0.6) name = kind < 0.4 ? "natur_nadelwald" : kind < 0.7 ? "natur_laubwald" : "natur_mischwald";
+            else if (wood > 0.48) name = "natur_waldrand";
+            else name = h < 0.45 ? "natur_wiese" : h < 0.62 ? "natur_eiche" : h < 0.8 ? "natur_obst" : h < 0.9 ? "natur_hecken" : "natur_mischwald";
+            const sp = gfx ? sprite(name) : null;
+            if (sp && ready(sp)) {
+              const close = Math.abs(i - world.center[0]) + Math.abs(j - world.center[1]) < world.G * 0.9 + 4;
+              if (close) land.push([i, j, h, name]);
+              else tile(sp, i, j, dark, h < 0.5, 1.05);
+            }
           }
         }
 
@@ -972,13 +962,12 @@ export function LiveCity({
       const items: { d: number; f: () => void }[] = [];
 
       for (const l of world.lots) items.push({ d: l.i + l.j + 1, f: () => drawLot(l) });
-      for (const [i, j, h] of land)
+      for (const [i, j, h, name] of land)
         items.push({
-          d: i + j + 1,
+          d: i + j + 0.9,
           f: () => {
-            const r = rng(h + 0.17);
-            wildTree(i + 0.25 + r() * 0.3, j + 0.25 + r() * 0.3, 0.42 + r() * 0.14);
-            if (r() < 0.5) wildTree(i + 0.55 + r() * 0.3, j + 0.6 + r() * 0.3, 0.36 + r() * 0.1);
+            const sp = sprite(name);
+            if (ready(sp)) tile(sp!, i, j, dark, h < 0.5, 1.05);
           },
         });
       if (!gfx)
@@ -1189,12 +1178,16 @@ export function LiveCity({
         if (!l.topic && !l.special) {
           const r = rng(l.seed);
           const inner = !world.isRoad(l.i + 1, l.j) && !world.isRoad(l.i - 1, l.j) && !world.isRoad(l.i, l.j + 1) && !world.isRoad(l.i, l.j - 1);
-          if (inner && l.seed < 0.22) {
-            drawPond(l);
-            deco("baum", l.i + 0.15, l.j + 0.2, 0.4);
-            if (r() < 0.6) deco("bank", l.i + 0.85, l.j + 0.8, 0.26, r() < 0.5);
+          // Park: eine der Park-Kacheln, das Tor nur an der Straße
+          const pool = inner
+            ? ["park_teich", "park_wiese", "park_pavillon", "park_spielplatz", "park_sport", "park_brunnen", "park_wiese", "park_teich", "park_cafe"]
+            : ["park_wiese", "park_wiese", "park_tor", "park_spielplatz", "park_wiese", "park_sport"];
+          const pk = sprite(pool[Math.floor(l.seed * 997) % pool.length]);
+          if (ready(pk)) {
+            tile(pk!, l.i, l.j, dark, l.seed > 0.5);
             return true;
           }
+          void drawPond;
           deco("baum", l.i + 0.3 + r() * 0.15, l.j + 0.3 + r() * 0.1, 0.4);
           if (r() < 0.6) deco("bank", l.i + 0.68, l.j + 0.62, 0.3, r() < 0.5);
           if (r() < 0.5) deco(r() < 0.5 ? "blumenkasten" : "muell", l.i + 0.3, l.j + 0.8, 0.26, r() < 0.5);
@@ -1424,7 +1417,7 @@ export function LiveCity({
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const { mx, my } = toWorld(e);
-      const nz = Math.max(0.35, Math.min(2.4, s.z * Math.exp(-e.deltaY * 0.0015)));
+      const nz = Math.max(0.5, Math.min(2.4, s.z * Math.exp(-e.deltaY * 0.0015)));
       s.ox = mx - ((mx - s.ox) * nz) / s.z;
       s.oy = my - ((my - s.oy) * nz) / s.z;
       s.z = nz;
