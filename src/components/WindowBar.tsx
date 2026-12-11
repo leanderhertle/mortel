@@ -1,6 +1,8 @@
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { isTauri } from "@/lib/utils";
+import { useClaudeActivity } from "@/lib/claudeLink";
+import { useNav } from "@/lib/nav";
+import { cn, isTauri } from "@/lib/utils";
 
 /* Eigene, unsichtbare Fensterleiste: Die App geht bis an den oberen Rand,
  * oben rechts nur die drei Fensterknöpfe. Ziehen und Doppelklick (maximieren)
@@ -30,6 +32,7 @@ export function WindowBar() {
       {/* Zieh-Streifen über allem außer den Knöpfen */}
       <div data-tauri-drag-region className="fixed left-0 right-[138px] top-0 z-40 h-[10px]" />
       <div data-tauri-drag-region className="fixed left-[232px] right-[138px] top-0 z-40 h-8" />
+      <ClaudeBadge />
       <div className="fixed right-0 top-0 z-50 flex">
         <button aria-label="Minimieren" className={btn} onClick={() => win().then((w) => w.minimize())}>
           <Minus size={15} strokeWidth={1.6} />
@@ -42,5 +45,31 @@ export function WindowBar() {
         </button>
       </div>
     </>
+  );
+}
+
+/** Kleine Anzeige links neben den Fensterknöpfen, solange Claude (über die Claude-Verbindung) einträgt */
+function ClaudeBadge() {
+  const a = useClaudeActivity();
+  const nav = useNav();
+  const ago = Date.now() - a.last;
+  if (!a.last || ago > 10 * 60_000) return null;
+  const busy = ago < 45_000;
+  return (
+    <button
+      onClick={() => nav.openSettings("claude")}
+      title={a.what ? `Zuletzt: ${a.what}` : undefined}
+      className={cn(
+        "fixed right-[146px] top-[5px] z-50 flex h-[22px] items-center gap-2 rounded-full border px-2.5 text-[0.78rem] transition-colors",
+        busy ? "border-acc/50 bg-[#3a2c26] text-ink" : "border-line bg-card text-dim hover:text-ink",
+      )}
+    >
+      <span className="relative grid h-2 w-2 place-items-center">
+        {busy && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-acc opacity-60" />}
+        <span className={cn("relative inline-flex h-2 w-2 rounded-full", busy ? "bg-acc" : "bg-dim")} />
+      </span>
+      {busy ? "Claude arbeitet in Mortel" : "Claude war da"}
+      <span className="tabular-nums text-dim">· {a.count} {a.count === 1 ? "Änderung" : "Änderungen"}</span>
+    </button>
   );
 }

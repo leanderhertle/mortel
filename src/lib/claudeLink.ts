@@ -2,6 +2,7 @@
  * Claude-Verbindung: Claude Desktop trägt über "Mortel.exe --mcp" direkt in die Datenbank ein.
  * Hier: Einrichten, Änderungen bemerken und Claudes Sitzungen rückgängig machen.
  */
+import { useEffect, useState } from "react";
 import { db } from "./db";
 import { changed } from "./store";
 import { isTauri } from "./utils";
@@ -94,6 +95,46 @@ export async function undoClaudeSession(session: string) {
   return rows.length;
 }
 
+/* ---------- Was Claude gerade tut (für die Anzeige oben rechts) ---------- */
+
+export interface ClaudeActivity {
+  /** Zeitpunkt (ms) der letzten Änderung durch Claude, 0 = noch nie in dieser Mortel-Sitzung */
+  last: number;
+  /** Änderungen in Claudes aktueller Sitzung */
+  count: number;
+  /** Was zuletzt eingetragen wurde */
+  what: string;
+}
+let activity: ClaudeActivity = { last: 0, count: 0, what: "" };
+const activityListeners = new Set<() => void>();
+export function setClaudeActivity(a: ClaudeActivity) {
+  activity = a;
+  activityListeners.forEach((l) => l());
+}
+export function useClaudeActivity() {
+  const [a, setA] = useState(activity);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const l = () => setA(activity);
+    activityListeners.add(l);
+    // jede 5 s neu zeichnen, damit "arbeitet" nach einer Weile zu "war da" wird
+    const t = setInterval(() => tick((x) => x + 1), 5000);
+    return () => {
+      activityListeners.delete(l);
+      clearInterval(t);
+    };
+  }, []);
+  return a;
+}
+
+async function loadActivity() {
+  const d = await db();
+  const r = await d.select<{ n: number; what: string | null }>(
+    "SELECT count(*) AS n, (SELECT summary FROM claude_log ORDER BY id DESC LIMIT 1) AS what FROM claude_log WHERE session = (SELECT session FROM claude_log ORDER BY id DESC LIMIT 1)",
+  );
+  setClaudeActivity({ last: Date.now(), count: r[0]?.n ?? 0, what: r[0]?.what ?? "" });
+}
+
 /** Bemerkt, wenn Claude etwas eingetragen hat, und lädt dann neu. */
 export function watchClaude(onChange: () => void) {
   if (!isTauri()) return () => {};
@@ -106,6 +147,7 @@ export function watchClaude(onChange: () => void) {
       const v = r[0]?.value ?? "";
       if (last !== null && v !== last) {
         changed();
+        await loadActivity().catch(() => {});
         onChange();
       }
       last = v;
@@ -119,3 +161,6 @@ export function watchClaude(onChange: () => void) {
     stopped = true;
   };
 }
+
+// Nur in der Browser-Vorschau: Anzeige zum Ausprobieren auslösen
+if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __claudeActivity: typeof setClaudeActivity }).__claudeActivity = setClaudeActivity;

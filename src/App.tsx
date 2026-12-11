@@ -63,19 +63,11 @@ function Shell() {
     })();
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Claude-Verbindung: Änderungen von Claude sofort zeigen
+  // Claude-Verbindung: Änderungen von Claude sofort zeigen (Anzeige oben rechts in der Fensterleiste)
   useEffect(() => {
     if (!ready) return;
-    let lastToast = 0;
-    return watchClaude(() => {
-      if (Date.now() - lastToast < 60_000) return;
-      lastToast = Date.now();
-      toast("Claude trägt gerade in Mortel ein", {
-        description: "Rückgängig machen kannst du das unter Einstellungen → Claude-Verbindung.",
-        action: { label: "Ansehen", onClick: () => nav.openSettings("claude") },
-      });
-    });
-  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+    return watchClaude(() => {});
+  }, [ready]);
 
   // Regelmäßig: Benachrichtigungen jede Minute, fehlgeschlagene KI alle 10 Minuten
   useEffect(() => {
