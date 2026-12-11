@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, FileUp, Sparkles, Star } from "lucide-react"
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, Checkbox, Dialog, Textarea } from "@/components/ui";
-import { hasKey } from "@/lib/ai";
+import { hasKey, sortIntoTree } from "@/lib/ai";
 import { fmtDate } from "@/lib/dates";
 import {
   analyzeBackfill,
@@ -14,7 +14,8 @@ import {
   type AuditRow,
   type BackfillItem,
 } from "@/lib/importer";
-import { analyzeChunk, applyHandoffs, existingTopicNames, handoffLabel, pdfToPages, splitHandoffs, type HandoffStrand } from "@/lib/handoffs";
+import { analyzeChunk, analyzeDoc, applyHandoffs, chunkPages, existingTopicNames, pdfToPages, removeHandoffImports, strandFromDoc, type HandoffStrand } from "@/lib/handoffs";
+import { assignPoints, mergeDocs, splitDocs, type HandoffDoc } from "@/lib/handoffParse";
 import { useNav } from "@/lib/nav";
 import { topics } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
@@ -40,7 +41,7 @@ export function ImportDialog() {
             [
               ["nachtragen", "Aus dem Kopf / Freitext"],
               ["audit", "Salesforce Setup Audit Trail"],
-              ["handoffs", "Claude-Handoffs (PDF)"],
+              ["handoffs", "Claude-Handoffs"],
             ] as const
           ).map(([id, l]) => (
             <button
@@ -273,76 +274,129 @@ function Handoffs() {
   const { s } = useSettings();
   const { data: key } = useQuery(() => hasKey(), []);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [chunks, setChunks] = useState<string[] | null>(null);
   const [pages, setPages] = useState(0);
-  const [byHeading, setByHeading] = useState(false);
-  const [progress, setProgress] = useState<{ at: number; failed: number } | null>(null);
+  const [docs, setDocs] = useState<HandoffDoc[] | null>(null);
+  const [own, setOwn] = useState<boolean[]>([]);
+  const [chunks, setChunks] = useState<string[] | null>(null);
+  const [replace, setReplace] = useState(true);
+  const [progress, setProgress] = useState<{ at: number; total: number; failed: number } | null>(null);
   const [strands, setStrands] = useState<HandoffStrand[] | null>(null);
   const [off, setOff] = useState<Set<string>>(new Set());
   const [openStrand, setOpenStrand] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const stop = useRef(false);
+
+  // Handoffs nach dem Zusammenlegen, mit ihren Punkten
+  const merged = useMemo(() => {
+    if (!docs) return null;
+    const m = mergeDocs(docs, (_d, i) => own[i] ?? true);
+    return { docs: m, points: assignPoints(m) };
+  }, [docs, own]);
 
   async function onFile(f: File) {
     try {
-      const p = await pdfToPages(await f.arrayBuffer());
-      setPages(p.length);
-      const sp = splitHandoffs(p);
-      setByHeading(sp.byHeading);
-      setChunks(sp.parts);
+      const buf = await f.arrayBuffer();
+      let text: string;
+      if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {
+        const p = await pdfToPages(buf);
+        setPages(p.length);
+        text = p.join("\n");
+      } else {
+        text = decodeText(buf);
+        setPages(0);
+      }
+      const d = splitDocs(text);
       setStrands(null);
+      if (d.length >= 3) {
+        setDocs(d);
+        setOwn(d.map((x) => x.own));
+        setChunks(null);
+      } else {
+        setDocs(null);
+        setChunks(chunkPages(text.split(/\n(?=\S)/)));
+      }
     } catch (e) {
-      toast.error("PDF ließ sich nicht lesen", { description: String(e) });
+      toast.error("Datei ließ sich nicht lesen", { description: String(e) });
     }
   }
 
-  async function analyze() {
-    if (!chunks) return;
+  async function runPool<T>(n: number, work: (i: number) => Promise<T>) {
     stop.current = false;
-    const known = await existingTopicNames();
-    const all: HandoffStrand[] = [];
-    let failed = 0;
+    const res: (T | null)[] = Array(n).fill(null);
     let next = 0;
     let finished = 0;
-    // drei Handoffs gleichzeitig, das ist schneller und bleibt unter den Grenzen eines kostenlosen Schlüssels
+    let failed = 0;
+    setProgress({ at: 0, total: n, failed: 0 });
+    // drei gleichzeitig, das ist schneller und bleibt unter den Grenzen eines kostenlosen Schlüssels
     const worker = async () => {
-      while (!stop.current && next < chunks.length) {
+      while (!stop.current && next < n) {
         const i = next++;
         try {
-          const r = await analyzeChunk(chunks[i], s, [...known]);
-          r.forEach((x) => !known.includes(x.topic) && known.push(x.topic));
-          all.push(...r);
+          res[i] = await work(i);
         } catch (e) {
           failed++;
-          console.warn("Teil fehlgeschlagen", i, e);
+          console.warn("Handoff fehlgeschlagen", i, e);
         }
         finished++;
-        setProgress({ at: finished, failed });
+        setProgress({ at: finished, total: n, failed });
       }
     };
-    setProgress({ at: 0, failed: 0 });
     await Promise.all([worker(), worker(), worker()]);
     setProgress(null);
-    all.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
-    setStrands(all);
-    if (failed) toast.warning(`${failed} von ${chunks.length} Teilen konnte Gemini nicht auswerten.`, { description: "Der Rest ist trotzdem da. Du kannst die PDF später nochmal importieren, doppelt wird nichts." });
+    return { res, failed };
+  }
+
+  async function analyze() {
+    if (merged) {
+      const { res, failed } = await runPool(merged.docs.length, (i) => analyzeDoc(merged.docs[i], merged.points[i], s));
+      // Was Gemini nicht geschafft hat, kommt trotzdem mit seinen Punkten rein
+      setStrands(res.map((r, i) => r ?? strandFromDoc(merged.docs[i], merged.points[i])));
+      if (failed) toast.warning(`${failed} Handoffs konnte Gemini nicht auswerten.`, { description: "Sie kommen trotzdem als Thema mit ihren offenen Punkten rein, nur ohne Zusammenfassung." });
+    } else if (chunks) {
+      const known = await existingTopicNames();
+      const { res, failed } = await runPool(chunks.length, (i) => analyzeChunk(chunks[i], s, known));
+      const all = res.flatMap((r) => r ?? []);
+      all.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+      setStrands(all);
+      if (failed) toast.warning(`${failed} von ${chunks.length} Teilen konnte Gemini nicht auswerten.`);
+    }
+  }
+
+  function withoutAi() {
+    if (!merged) return;
+    setStrands(merged.docs.map((d, i) => strandFromDoc(d, merged.points[i])));
   }
 
   async function apply() {
-    const r = await applyHandoffs(strands!, (si, ii) => !off.has(si + ":" + ii));
-    toast(`Übernommen: ${r.done} erledigt, ${r.open} offen, ${r.docs} Doku-Einträge`);
-    nav.setImportOpen(null);
-    nav.go("werkbericht");
+    setBusy(true);
+    try {
+      let removed = { tasks: 0, entries: 0, topics: 0 };
+      if (replace) removed = await removeHandoffImports();
+      const r = await applyHandoffs(strands!, (si, ii) => !off.has(si + ":" + ii));
+      let placed = 0;
+      if (key) {
+        try {
+          placed = (await sortIntoTree(s)).placed;
+        } catch (e) {
+          console.warn("Einsortieren ging nicht", e);
+        }
+      }
+      toast(`${r.topics} Themen übernommen: ${r.open} offene und ${r.done} erledigte Punkte`, {
+        description: [
+          removed.tasks || removed.topics ? `Alter Import ersetzt (${removed.topics} alte Themen entfernt).` : "",
+          placed ? `${placed} Themen in deine Workbench einsortiert.` : "Neue Themen liegen in der Workbench unter „Noch ohne Platz“.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      });
+      nav.setImportOpen(null);
+      nav.go("aufgaben");
+    } catch (e) {
+      toast.error("Übernehmen ging nicht", { description: String(e) });
+    } finally {
+      setBusy(false);
+    }
   }
-
-  if (!key)
-    return (
-      <div className="text-mute">
-        Dafür braucht Mortel einen Gemini-Schlüssel.{" "}
-        <button className="text-acc underline" onClick={() => nav.openSettings("ki")}>
-          In den Einstellungen hinterlegen
-        </button>
-      </div>
-    );
 
   if (strands) {
     const items = strands.flatMap((st, si) => st.items.map((it, ii) => ({ it, on: !off.has(si + ":" + ii) })));
@@ -357,9 +411,10 @@ function Handoffs() {
       <div>
         <div className="mb-3 rounded-xl bg-card px-4 py-3">
           <div className="serif text-[1.25rem]">
-            {strands.length} Handoffs · {doneOn.length} erledigte Punkte (~{Math.round(hours)} Std.) · {items.filter((x) => x.on && x.it.kind === "offen").length} offene
+            {strands.length} Themen · {items.filter((x) => x.on && x.it.kind === "offen").length} offene Punkte · {doneOn.length} erledigte
+            {hours > 0 && ` (~${Math.round(hours)} Std.)`}
           </div>
-          <div className="text-[0.88rem] text-dim">Klick auf einen Handoff, um die Punkte zu sehen und einzelne abzuwählen.</div>
+          <div className="text-[0.88rem] text-dim">Jeder Handoff wird ein Thema, die Punkte hängen darunter. Klick auf ein Thema, um einzelne Punkte abzuwählen.</div>
         </div>
         {strands.map((st, si) => (
           <div key={si} className="border-b border-line">
@@ -367,12 +422,13 @@ function Handoffs() {
               {openStrand === si ? <ChevronDown size={15} className="text-dim" /> : <ChevronRight size={15} className="text-dim" />}
               <span className="flex-1 truncate">{st.topic}</span>
               <span className="text-[0.84rem] text-dim">
-                {st.date ? fmtDate(st.date, "d. MMM") : "ohne Datum"} · {st.items.filter((i) => i.kind === "erledigt").length} erledigt · {st.items.filter((i) => i.kind === "offen").length} offen
+                {st.date ? fmtDate(st.date, "d. MMM") : "ohne Datum"} · {st.items.filter((i) => i.kind === "offen").length} offen · {st.items.filter((i) => i.kind === "erledigt").length} erledigt
               </span>
             </button>
             {openStrand === si && (
               <div className="pb-3 pl-6">
-                <p className="serif mb-2 text-[0.98rem] text-mute">{st.summary}</p>
+                {st.summary && <p className="serif mb-2 text-[0.98rem] text-mute">{st.summary}</p>}
+                {!st.items.length && <p className="text-[0.9rem] text-dim">Keine einzelnen Punkte gefunden. Der Handoff kommt als Doku ans Thema.</p>}
                 {st.items.map((it, ii) => (
                   <div key={ii} className={cn("flex items-center gap-2.5 py-1", off.has(si + ":" + ii) && "opacity-45")}>
                     <Checkbox checked={!off.has(si + ":" + ii)} onChange={() => toggle(si + ":" + ii)} label="Übernehmen" />
@@ -389,13 +445,19 @@ function Handoffs() {
             )}
           </div>
         ))}
-        <div className="mt-4 flex justify-between">
+        <div className="mt-4 flex items-center justify-between gap-3">
           <Button variant="ghost" size="sm" onClick={() => setStrands(null)}>
-            Verwerfen
+            Zurück
           </Button>
-          <Button variant="primary" onClick={apply}>
-            Übernehmen
-          </Button>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-[0.9rem] text-mute">
+              <Checkbox checked={replace} onChange={setReplace} label="Früheren Handoff-Import ersetzen" />
+              Früheren Handoff-Import ersetzen
+            </label>
+            <Button variant="primary" onClick={apply} disabled={busy}>
+              {busy ? "Übernehme …" : "Übernehmen"}
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -404,40 +466,56 @@ function Handoffs() {
   return (
     <div>
       <p className="mb-3 text-[0.94rem] text-mute">
-        Wähl die PDF mit deinen Claude-Handoffs. Mortel liest alle Seiten, Gemini macht daraus Themen mit Doku, erledigte Arbeit mit geschätztem Aufwand und offene Punkte. Offene Punkte, die in einem
-        späteren Handoff erledigt sind, werden automatisch abgehakt. Du prüfst alles, bevor es gespeichert wird.
+        Wähl die PDF (oder Text-Datei) mit deinen Claude-Handoffs. Jeder Handoff wird <b className="font-medium text-ink">ein Thema</b>, seine offenen Punkte (AE2, Checkboxen usw.) hängen als
+        Aufgaben darunter, der ganze Text kommt als Doku ans Thema. Mit Gemini gibt es dazu eine kurze Zusammenfassung und die erledigte Arbeit mit Aufwand für den Werkbericht.
       </p>
-      <p className="mb-4 text-[0.86rem] text-dim">Der Text der PDF geht dafür an Gemini (Google). Achte darauf, dass das für die Inhalte in Ordnung ist.</p>
-      <input ref={fileRef} type="file" accept=".pdf,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      <p className="mb-4 text-[0.86rem] text-dim">Nur beim Auswerten mit Gemini geht der Text an Google.</p>
+      <input ref={fileRef} type="file" accept=".pdf,application/pdf,.txt,.md,text/plain,text/markdown" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       <Button onClick={() => fileRef.current?.click()} disabled={!!progress}>
-        <FileUp size={15} /> PDF auswählen
+        <FileUp size={15} /> Datei auswählen
       </Button>
-      {chunks && (
+      {(merged || chunks) && (
         <div className="mt-5 rounded-xl bg-card px-4 py-3">
           <div className="serif text-[1.2rem]">
-            {pages} Seiten gelesen,{" "}
-            {byHeading ? `${chunks.length} Handoffs erkannt` : `${chunks.length} ${chunks.length === 1 ? "Teil" : "Teile"} für Gemini (keine Handoff-Überschriften gefunden)`}
+            {pages ? `${pages} Seiten gelesen, ` : ""}
+            {merged ? `${merged.docs.length} Handoffs erkannt, das werden ${merged.docs.length} Themen` : `keine Handoff-Überschriften gefunden, ${chunks!.length} Teile für Gemini`}
           </div>
-          {byHeading && (
-            <details className="mt-1 text-[0.86rem]">
-              <summary className="cursor-pointer text-mute hover:text-ink">Erkannte Handoffs anzeigen</summary>
-              <ol className="mt-2 max-h-56 list-decimal overflow-auto pl-6 text-dim">
-                {chunks.map((c, k) => (
-                  <li key={k} className="py-0.5">
-                    {handoffLabel(c)}
-                  </li>
-                ))}
-              </ol>
-            </details>
+          {merged && docs && (
+            <>
+              <div className="mt-0.5 text-[0.86rem] text-dim">
+                {merged.points.reduce((a, p) => a + p.length, 0)} Punkte gefunden. Ein Haken weg heißt: gehört zum Handoff darüber.
+              </div>
+              <div className="mt-2 max-h-[300px] overflow-auto pr-1">
+                {docs.map((d, i) => {
+                  const on = own[i] ?? true;
+                  const mi = own.slice(0, i + 1).filter(Boolean).length - 1;
+                  return (
+                    <div key={i} className={cn("flex items-center gap-2.5 py-1 text-[0.92rem]", !on && "pl-6 text-dim")}>
+                      {i === 0 ? (
+                        <span className="w-[17px]" />
+                      ) : (
+                        <Checkbox checked={on} onChange={(v) => setOwn(own.map((x, j) => (j === i ? v : x)))} label="Eigenes Thema" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate" title={d.heading}>
+                        {on ? d.name : `↳ ${d.name}`}
+                        {d.code && <span className="ml-1.5 text-dim">{d.code}</span>}
+                      </span>
+                      {on && <span className="shrink-0 text-[0.82rem] tabular-nums text-dim">{merged.points[mi]?.length ?? 0} Punkte</span>}
+                      <span className="w-[54px] shrink-0 text-right text-[0.82rem] text-dim">{d.date ? fmtDate(d.date, "d. MMM") : ""}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
           {progress ? (
-            <div className="mt-2">
+            <div className="mt-3">
               <div className="h-1.5 overflow-hidden rounded-full bg-line">
-                <div className="h-full bg-acc transition-all" style={{ width: `${(progress.at / chunks.length) * 100}%` }} />
+                <div className="h-full bg-acc transition-all" style={{ width: `${(progress.at / progress.total) * 100}%` }} />
               </div>
               <div className="mt-1.5 flex justify-between text-[0.86rem] text-dim">
                 <span>
-                  Gemini hat {progress.at} von {chunks.length} {byHeading ? "Handoffs" : "Teilen"} gelesen{progress.failed ? ` (${progress.failed} fehlgeschlagen)` : ""} …
+                  Gemini hat {progress.at} von {progress.total} gelesen{progress.failed ? ` (${progress.failed} fehlgeschlagen)` : ""} …
                 </span>
                 <button onClick={() => (stop.current = true)} className="hover:text-ink">
                   Abbrechen
@@ -445,10 +523,21 @@ function Handoffs() {
               </div>
             </div>
           ) : (
-            <div className="mt-3 flex justify-end">
-              <Button variant="primary" onClick={analyze}>
-                <Sparkles size={15} /> Auswerten
-              </Button>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              {merged && (
+                <Button onClick={withoutAi} variant={key ? "ghost" : "primary"}>
+                  Ohne Gemini weiter
+                </Button>
+              )}
+              {key ? (
+                <Button variant="primary" onClick={analyze}>
+                  <Sparkles size={15} /> Mit Gemini auswerten
+                </Button>
+              ) : (
+                <button className="text-[0.88rem] text-acc underline" onClick={() => nav.openSettings("ki")}>
+                  Gemini-Schlüssel hinterlegen
+                </button>
+              )}
             </div>
           )}
         </div>

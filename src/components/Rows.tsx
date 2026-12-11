@@ -92,7 +92,8 @@ export function EntryCard({ e }: { e: Entry }) {
           </span>
         )}
       </div>
-      <p className="serif selectable mt-0.5 whitespace-pre-wrap text-[1.08rem] leading-[1.45]">{e.clean || e.original}</p>
+      <p className={cn("serif selectable mt-0.5 whitespace-pre-wrap text-[1.08rem] leading-[1.45]", (e.clean || e.original).length > 700 && "line-clamp-[8]")}>{e.clean || e.original}</p>
+      {(e.clean || e.original).length > 700 && <div className="mt-1 text-[0.84rem] text-dim">Ganzer Text in der Detailansicht</div>}
     </div>
   );
 }

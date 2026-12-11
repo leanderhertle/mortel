@@ -1,6 +1,18 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.10.0",
+    date: "2026-12-11",
+    items: [
+      "Handoff-Import neu: Jeder Handoff wird genau ein Thema. Die offenen Punkte (AE2, Checkboxen, Offen-Listen) hängen als Aufgaben darunter, der ganze Handoff kommt als Doku ans Thema.",
+      "Punkte mit Kürzel aus der Gesamt-Übersicht landen beim passenden Strang, z. B. OL6 bei den Opportunity-Listen. Doppelte Punkte werden zusammengelegt.",
+      "Vor dem Import siehst du alle erkannten Handoffs. Haken weg heißt: gehört zum Handoff darüber.",
+      "Geht auch ohne Gemini. Mit Gemini gibt es pro Thema eine kurze Zusammenfassung und die erledigte Arbeit mit Aufwand für den Werkbericht.",
+      "„Früheren Handoff-Import ersetzen“ räumt die alten, wild aufgeteilten Themen aus dem letzten Import weg. Danach sortiert Gemini die neuen Themen in deine Workbench ein.",
+      "Neben PDF geht jetzt auch eine Text- oder Markdown-Datei.",
+    ],
+  },
+  {
     version: "0.9.1",
     date: "2026-12-10",
     items: [
