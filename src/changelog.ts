@@ -1,6 +1,20 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.13.0",
+    date: "2026-12-11",
+    items: [
+      "Neu: die Stadt baust du jetzt selbst. Eigener Bereich „Stadt“ in der Seitenleiste. Jede erledigte Aufgabe bringt Steine, mehr Aufwand bringt mehr. Alles bisher Erledigte ist schon gutgeschrieben.",
+      "Im Baukasten unten gibt es Häuser, Hochhäuser, öffentliche Gebäude, Parks, Straßen, Natur, Äcker und Deko. Neue Gebäude starten als Baustelle und lassen sich in 5 Stufen ausbauen. Größere Gebäude werden frei, wenn du insgesamt genug Steine verdient hast.",
+      "Gebäude anklicken: ausbauen, drehen, verschieben (kostenlos), abreißen (halbe Steine zurück) oder einem Thema widmen. Hat das Thema offene Aufgaben, dreht sich ein Kran, bei Überfälligem fährt die Feuerwehr hin.",
+      "Der Werkbericht zeigt ein kleines Bild deiner Stadt. Rundherum wachsen Wald, Wiesen, Blumen und Höfe mit Äckern von selbst.",
+      "KI: Mortel nutzt jetzt Claude statt Gemini. Schlüssel unter Einstellungen → KI eintragen (von platform.claude.com, Guthaben nötig).",
+      "Workbench: Stränge und Äste bekommen über ⋯ → Farbe eine farbige Umrandung. Alle Linien sind weich geschwungen, die Plus-Lasche ist flach und breit.",
+      "Kalender unten links: Fristen als Punkte (Liste beim Drüberfahren), heute farbig, Wochenende grau, Feiertage blau. Bundesland unter Einstellungen → Allgemein.",
+      "Lange Einträge im Themen-Verlauf sind eingeklappt, mit „Ganzen Eintrag zeigen“.",
+    ],
+  },
+  {
     version: "0.12.0",
     date: "2026-12-11",
     items: [
