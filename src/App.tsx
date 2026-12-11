@@ -106,6 +106,8 @@ function Shell() {
       } else if ((e.ctrlKey || e.metaKey) && e.key === ",") {
         e.preventDefault();
         nav.openSettings("aussehen");
+      } else if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog],[role=menu]") && !(e.target as HTMLElement).closest?.("input,textarea,[contenteditable]")) {
+        nav.select(null);
       }
     };
     window.addEventListener("keydown", h);

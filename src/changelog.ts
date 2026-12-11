@@ -1,6 +1,17 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.10.1",
+    date: "2026-12-11",
+    items: [
+      "Workbench: Beim Loslassen springt eine Kachel nicht mehr kurz an ihren alten Platz zurück.",
+      "Mehrere Themen auswählen: Strg oder Umschalt gedrückt halten und anklicken, oder mit gedrückter Umschalttaste einen Rahmen über die freie Fläche ziehen.",
+      "Ausgewählte Themen ziehst du zusammen auf einen Ast. Oder du klickst „Neuer Ast daraus“, dann kommen sie in einen neuen Unterast, den du gleich benennst.",
+      "Oben links in der Detailspalte gibt es ein Icon zum Einklappen. Esc klappt sie auch ein.",
+      "Handoff-Import: Punkte mit nur einem Buchstaben im Kürzel (z. B. T37, L1) landen nicht mehr im falschen Thema.",
+    ],
+  },
+  {
     version: "0.10.0",
     date: "2026-12-11",
     items: [

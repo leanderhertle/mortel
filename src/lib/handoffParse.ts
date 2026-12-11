@@ -304,7 +304,14 @@ export function assignPoints(docs: HandoffDoc[]): HandoffPoint[][] {
   const pts = docs.map((d) => parsePoints(d.text));
   const owner = new Map<string, number>();
   // 1. Kürzel aus den Überschriften ("Strang AE")
-  docs.forEach((d, i) => d.code && !owner.has(d.code.replace(/-/g, "")) && owner.set(d.code.replace(/-/g, ""), i));
+  // Ein einzelner Buchstabe (T, L) ist mehrdeutig: zählt nur, wenn der Handoff selbst solche Kürzel hat
+  docs.forEach((d, i) => {
+    if (!d.code) return;
+    const k = d.code.replace(/-/g, "");
+    if (owner.has(k)) return;
+    if (k.length === 1 && !pts[i].some((p) => p.code && codePrefix(p.code).replace(/-/g, "") === k)) return;
+    owner.set(k, i);
+  });
   // 2. Kürzel, die in einem Handoff mehrmals vorkommen und sonst keinem gehören
   const counts = new Map<string, Map<number, number>>();
   pts.forEach((ps, i) =>
@@ -320,7 +327,7 @@ export function assignPoints(docs: HandoffDoc[]): HandoffPoint[][] {
     if (owner.has(k)) continue;
     const best = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
     const total = [...m.values()].reduce((a, b) => a + b, 0);
-    if (best && best[1] >= 2 && best[1] / total > 0.5 && (k.length >= 2 || best[1] >= 3)) owner.set(k, best[0]);
+    if (best && best[1] >= 2 && best[1] / total > 0.5 && k.length >= 2) owner.set(k, best[0]);
   }
   const out: HandoffPoint[][] = docs.map(() => []);
   const key = (p: HandoffPoint) => (p.code ? "c:" + p.code.replace(/-/g, "") : "t:" + p.title.toLowerCase());

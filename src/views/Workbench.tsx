@@ -1,4 +1,4 @@
-import { LayoutGrid, Maximize, Minus, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { FolderPlus, LayoutGrid, Maximize, Minus, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { toast } from "sonner";
 import { Button, Input, Menu, Popover } from "@/components/ui";
@@ -94,7 +94,7 @@ function leafConn(x1: number, y1: number, lx: number, ly: number) {
   return `M${x1} ${y1} V${midY - R} Q${x1} ${midY} ${x1 + s1 * R} ${midY} H${sx - s1 * R} Q${sx} ${midY} ${sx} ${midY + R} V${ly - R} Q${sx} ${ly} ${sx + R} ${ly} H${lx}`;
 }
 
-export type Preview = { kind: "node" | "topic"; id: number; dx: number; dy: number } | null;
+export type Preview = { kind: "node" | "topic"; ids: number[]; dx: number; dy: number } | null;
 
 function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
   const today = dayKey();
@@ -169,7 +169,7 @@ function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
     // eigener Versatz (frei verschoben) plus der von oben geerbte
     let dx = ox + (t.node?.dx ?? 0);
     let dy = oy + (t.node?.dy ?? 0);
-    if (pv?.kind === "node" && pv.id === id) {
+    if (pv?.kind === "node" && pv.ids.includes(id)) {
       dx += pv.dx;
       dy += pv.dy;
     }
@@ -206,7 +206,7 @@ function layout(all: TreeNode[], tops: Topic[], open: Task[], pv: Preview) {
         c.leaves.forEach((tp, i) => {
           let lx = x + LEAF_INDENT + dx + (tp.wb_dx ?? 0);
           let ly = cy + i * (LEAF_H + LEAF_GAP) + dy + (tp.wb_dy ?? 0);
-          if (pv?.kind === "topic" && pv.id === tp.id) {
+          if (pv?.kind === "topic" && pv.ids.includes(tp.id)) {
             lx += pv.dx;
             ly += pv.dy;
           }
@@ -235,7 +235,8 @@ function subText(n: TreeNode | null, nKids: number, nLeaves: number, s: { open: 
 type Drag =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { kind: "link"; from: number; sx: number; sy: number; moved: boolean }
-  | { kind: "topic"; topic: Topic; sx: number; sy: number; moved: boolean; inTree: boolean }
+  | { kind: "topic"; topic: Topic; sx: number; sy: number; moved: boolean; inTree: boolean; mod: boolean }
+  | { kind: "lasso"; x0: number; y0: number; x1: number; y1: number; add: boolean }
   | { kind: "node"; id: number; sx: number; sy: number; moved: boolean };
 
 export function Workbench() {
@@ -257,6 +258,21 @@ export function Workbench() {
   const strands = all.filter((n) => n.parent_id == null);
   const unplaced = (data?.topics ?? []).filter((t) => !t.node_id || !all.some((n) => n.id === t.node_id));
   const [pv, setPv] = useState<Preview>(null);
+  // Nach dem Loslassen bleibt die Vorschau stehen, bis die gespeicherten Daten da sind (sonst springt es kurz zurück)
+  const clearPv = useRef(false);
+  useEffect(() => {
+    if (clearPv.current) {
+      clearPv.current = false;
+      setPv(null);
+    }
+  }, [data]);
+  // Mehrere Themen ausgewählt (Strg/Umschalt + Klick oder Rahmen mit Umschalt + Ziehen)
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === "Escape" && picked.size && setPicked(new Set());
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [picked]);
   const { items, edges } = useMemo(() => (data ? layout(data.nodes, data.topics, data.open, pv) : { items: [], edges: [] }), [data, pv]);
 
   const toWorld = (cx: number, cy: number) => {
@@ -319,6 +335,45 @@ export function Workbench() {
         },
       });
     }
+  }
+  /** Mehrere Themen auf einmal unter einen Ast hängen */
+  async function moveTopics(list: Topic[], nodeId: number) {
+    const todo = list.filter((t) => t.node_id !== nodeId);
+    if (!todo.length) return;
+    if (todo.length === 1) return moveTopic(todo[0], nodeId);
+    const to = nodePath(nodeId, all).join(PATH_SEP);
+    const before = todo.map((t) => ({ id: t.id, node_id: t.node_id ?? null }));
+    for (const t of todo) {
+      await setTopicNode(t.id, nodeId);
+      await placements.add(t.name, t.node_id ? nodePath(t.node_id, all).join(PATH_SEP) : null, to);
+    }
+    setPicked(new Set());
+    toast(`${todo.length} Themen hängen jetzt unter ${to}`, {
+      description: "Gemerkt, so sortiere ich Ähnliches künftig gleich dahin.",
+      action: {
+        label: "Rückgängig",
+        onClick: async () => {
+          for (const b of before) await setTopicNode(b.id, b.node_id);
+        },
+      },
+    });
+  }
+  /** Neuen Ast anlegen und die ausgewählten Themen hineinhängen */
+  async function groupPicked() {
+    const list = (data?.topics ?? []).filter((t) => picked.has(t.id));
+    if (!list.length) return;
+    // gemeinsamer Ast der Auswahl (sonst der des ersten Themas)
+    const parents = [...new Set(list.map((t) => t.node_id ?? null))];
+    const parent = parents.length === 1 ? parents[0] : (list[0].node_id ?? null);
+    if (!parent) {
+      toast("Erst einsortieren", { description: "Die Themen brauchen schon einen Platz im Baum." });
+      return;
+    }
+    const id = await nodes.create("Neuer Ast", parent);
+    await nodes.setCollapsed(parent, false);
+    for (const t of list) await setTopicNode(t.id, id);
+    setPicked(new Set());
+    setEditing(id);
   }
   async function moveNode(id: number, parent: number | null) {
     const n = all.find((x) => x.id === id);
@@ -391,6 +446,11 @@ export function Workbench() {
   useEffect(() => {
     if (!drag) return;
     const mv = (e: PointerEvent) => {
+      if (drag.kind === "lasso") {
+        const w = toWorld(e.clientX, e.clientY);
+        setDrag({ ...drag, x1: w.x, y1: w.y });
+        return;
+      }
       if (drag.kind === "pan") {
         setView((v) => ({ ...v, x: drag.vx + e.clientX - drag.sx, y: drag.vy + e.clientY - drag.sy }));
         return;
@@ -403,11 +463,26 @@ export function Workbench() {
         // beim freien Verschieben eines Themas zählt nur ein anderer Ast als Ziel
         setTarget(drag.kind === "topic" && drag.inTree && tg?.kind === "node" && tg.id === drag.topic.node_id ? null : tg);
         if (drag.kind === "node" || (drag.kind === "topic" && drag.inTree))
-          setPv({ kind: drag.kind, id: drag.kind === "node" ? drag.id : drag.topic.id, dx: (e.clientX - drag.sx) / view.k, dy: (e.clientY - drag.sy) / view.k });
+          setPv({
+            kind: drag.kind,
+            ids: drag.kind === "node" ? [drag.id] : groupOf(drag.topic).map((t) => t.id),
+            dx: (e.clientX - drag.sx) / view.k,
+            dy: (e.clientY - drag.sy) / view.k,
+          });
       }
     };
     const up = async (e: PointerEvent) => {
       const d = drag;
+      if (d.kind === "lasso") {
+        setDrag(null);
+        const [ax, bx] = [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)];
+        const [ay, by] = [Math.min(d.y0, d.y1), Math.max(d.y0, d.y1)];
+        const hit = items.filter((i): i is LeafItem => i.kind === "leaf" && i.x < bx && i.x + i.w > ax && i.y < by && i.y + i.h > ay).map((i) => i.topic.id);
+        const n = new Set(d.add ? picked : []);
+        hit.forEach((h) => n.add(h));
+        setPicked(n);
+        return;
+      }
       const tg = d.kind !== "pan" && d.moved ? findTarget(e.clientX, e.clientY, skipOf(d)) : null;
       const ddx = d.kind !== "pan" ? (e.clientX - d.sx) / view.k : 0;
       const ddy = d.kind !== "pan" ? (e.clientY - d.sy) / view.k : 0;
@@ -423,7 +498,16 @@ export function Workbench() {
           const it = items.find((i) => i.kind === "node" && i.id === d.from) as NodeItem | undefined;
           if (n && it?.hasKids) await nodes.setCollapsed(n.id, !n.collapsed);
           else if (n) await addChild(n.id);
-        } else if (d.kind === "topic") nav.select({ kind: "topic", id: d.topic.id });
+        } else if (d.kind === "topic") {
+          if (d.mod) {
+            const n = new Set(picked);
+            n.has(d.topic.id) ? n.delete(d.topic.id) : n.add(d.topic.id);
+            setPicked(n);
+          } else {
+            if (picked.size) setPicked(new Set());
+            nav.select({ kind: "topic", id: d.topic.id });
+          }
+        }
         return;
       }
       if (d.kind === "link") {
@@ -439,14 +523,22 @@ export function Workbench() {
           await nodes.setCollapsed(d.from, false);
         }
       } else if (d.kind === "topic") {
-        if (tg?.kind === "node" && tg.id !== d.topic.node_id) await moveTopic(d.topic, tg.id);
-        else if (d.inTree) await setTopicOffset(d.topic.id, (d.topic.wb_dx ?? 0) + ddx, (d.topic.wb_dy ?? 0) + ddy);
+        const group = groupOf(d.topic);
+        if (tg?.kind === "node" && tg.id !== d.topic.node_id) await moveTopics(group, tg.id);
+        else if (d.inTree) for (const t of group) await setTopicOffset(t.id, (t.wb_dx ?? 0) + ddx, (t.wb_dy ?? 0) + ddy);
       } else if (d.kind === "node") {
         const n = all.find((x) => x.id === d.id);
         if (tg?.kind === "node" && tg.id !== d.id && tg.id !== n?.parent_id) await moveNode(d.id, tg.id);
         else if (n) await nodes.setOffset(n.id, (n.dx ?? 0) + ddx, (n.dy ?? 0) + ddy);
       }
-      setPv(null);
+      clearPv.current = true;
+      // falls sich nichts geändert hat und keine neuen Daten kommen
+      setTimeout(() => {
+        if (clearPv.current) {
+          clearPv.current = false;
+          setPv(null);
+        }
+      }, 600);
     };
     window.addEventListener("pointermove", mv);
     window.addEventListener("pointerup", up);
@@ -456,14 +548,23 @@ export function Workbench() {
     };
   });
 
+  /** Gezogenes Thema plus alle anderen ausgewählten (wenn es selbst dazugehört) */
+  const groupOf = (t: Topic) => (picked.has(t.id) && picked.size > 1 ? (data?.topics ?? []).filter((x) => picked.has(x.id) && x.node_id) : [t]);
+
   const startPan = (e: RPointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
     if ((e.target as HTMLElement).closest("[data-node],[data-topic],button,input")) return;
+    if (e.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      const w = toWorld(e.clientX, e.clientY);
+      setDrag({ kind: "lasso", x0: w.x, y0: w.y, x1: w.x, y1: w.y, add: true });
+      return;
+    }
+    if (picked.size && e.button === 0) setPicked(new Set());
     setDrag({ kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y });
   };
 
   const linkFrom = drag?.kind === "link" && drag.moved ? (items.find((i) => i.kind === "node" && i.id === drag.from) as NodeItem | undefined) : undefined;
-  const dragging = drag && drag.kind !== "pan" && drag.moved;
+  const dragging = drag && drag.kind !== "pan" && drag.kind !== "lasso" && drag.moved;
 
   return (
     <div className="flex h-full flex-col">
@@ -558,12 +659,13 @@ export function Workbench() {
                 data-topic={it.topic.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  setDrag({ kind: "topic", topic: it.topic, sx: e.clientX, sy: e.clientY, moved: false, inTree: true });
+                  setDrag({ kind: "topic", topic: it.topic, sx: e.clientX, sy: e.clientY, moved: false, inTree: true, mod: e.shiftKey || e.ctrlKey || e.metaKey });
                 }}
                 className={cn(
                   "absolute flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[9px] border border-line bg-[#2b2b29] px-2.5 text-[14px] hover:border-[#5a5853]",
                   nav.sel?.kind === "topic" && nav.sel.id === it.topic.id && "border-acc/70",
-                  drag?.kind === "topic" && drag.moved && drag.topic.id === it.topic.id && "pointer-events-none z-10 shadow-[0_10px_26px_#0009]",
+                  picked.has(it.topic.id) && "border-acc bg-[#3a2c26]",
+                  drag?.kind === "topic" && drag.moved && pv?.ids.includes(it.topic.id) && "pointer-events-none z-10 shadow-[0_10px_26px_#0009]",
                   !it.open && "text-mute",
                 )}
                 style={{ left: it.x, top: it.y, height: it.h, minWidth: it.w }}
@@ -610,6 +712,12 @@ export function Workbench() {
             ),
           )}
 
+          {drag?.kind === "lasso" && (
+            <div
+              className="pointer-events-none absolute rounded-md border border-acc/80 bg-[#d9775720]"
+              style={{ left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) }}
+            />
+          )}
           {drag?.kind === "topic" && !drag.inTree && drag.moved && pt && (
             <div className="pointer-events-none absolute rotate-[-3deg] whitespace-nowrap rounded-[9px] border border-acc bg-press px-2.5 py-1 text-[14px] shadow-[0_12px_30px_#000a]" style={{ left: pt.x + 8, top: pt.y + 8 }}>
               {drag.topic.name}
@@ -618,6 +726,24 @@ export function Workbench() {
         </div>
 
         {!strands.length && data && <StrandStart onAdd={addStrand} />}
+
+        {picked.size > 0 && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-line bg-pop px-2 py-1.5 text-[0.88rem] shadow-[0_10px_30px_#0008]"
+          >
+            <span className="px-1.5">
+              {picked.size} {picked.size === 1 ? "Thema" : "Themen"} ausgewählt
+            </span>
+            <span className="px-1 text-dim">· auf einen Ast ziehen oder</span>
+            <button onClick={groupPicked} className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-ink hover:bg-hover">
+              <FolderPlus size={14} className="text-acc" /> Neuer Ast daraus
+            </button>
+            <button onClick={() => setPicked(new Set())} className="grid h-7 w-7 place-items-center rounded-lg text-dim hover:bg-hover hover:text-ink" aria-label="Auswahl aufheben">
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {strands.length > 0 && unplaced.length > 0 && (
           <div className="absolute bottom-4 left-4 max-h-[40%] w-[230px] overflow-y-auto rounded-xl border border-dashed border-[#4a4844] bg-[#232321ee] px-3 py-2.5 text-[0.86rem]">
@@ -630,7 +756,7 @@ export function Workbench() {
                 data-topic={t.id}
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  setDrag({ kind: "topic", topic: t, sx: e.clientX, sy: e.clientY, moved: false, inTree: false });
+                  setDrag({ kind: "topic", topic: t, sx: e.clientX, sy: e.clientY, moved: false, inTree: false, mod: false });
                 }}
                 className="cursor-grab truncate rounded-md px-1 py-0.5 hover:bg-hover"
               >

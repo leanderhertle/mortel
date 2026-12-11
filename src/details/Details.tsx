@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, MoreHorizontal, Plus, Star, Trash2, User } from "lucide-react";
+import { ArrowUpRight, Check, MoreHorizontal, PanelRightClose, Plus, Star, Trash2, User } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CaptureBox } from "@/components/CaptureBox";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 /** Rechte Spalte, per Ziehen in der Breite verstellbar. */
 export function DetailPane({ sel }: { sel: Selection }) {
   const { s } = useSettings();
+  const nav = useNav();
   const [width, setWidth] = useLocal("detailWidth", 440);
   const [w, setW] = useState(s.remember_width === "an" ? width : 440);
   const ref = useRef<HTMLDivElement>(null);
@@ -41,6 +42,16 @@ export function DetailPane({ sel }: { sel: Selection }) {
         }}
       >
         <span className="absolute left-[3px] top-1/2 -mt-5 h-10 w-0.5 rounded bg-line transition-all group-hover:-mt-10 group-hover:h-20 group-hover:bg-acc" />
+      </div>
+      <div className="sticky top-0 z-50 h-0">
+        <button
+          onClick={() => nav.select(null)}
+          title="Details einklappen (Esc)"
+          aria-label="Details einklappen"
+          className="absolute left-3 top-2 grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-hover hover:text-ink"
+        >
+          <PanelRightClose size={16} />
+        </button>
       </div>
       {sel.kind === "topic" && <TopicDetail id={sel.id} />}
       {sel.kind === "task" && <TaskDetail id={sel.id} />}
