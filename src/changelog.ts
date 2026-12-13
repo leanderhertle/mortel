@@ -106,7 +106,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     version: "0.6.0",
     date: "2026-12-10",
     items: [
-      "Gemini baut dir eine Ordnerstruktur: Hauptordner › Unterordner › Thema › Aufgaben, z. B. Hardware › PC-Installation › „PC vorbereiten C. Keppeler“.",
+      "Gemini baut dir eine Ordnerstruktur: Hauptordner › Unterordner › Thema › Aufgaben, z. B. Hardware › PC-Installation › „PC vorbereiten C. Becker“.",
       "Was Gemini aus deiner Notiz erfährt, landet als Stichpunkte in den Notizen des Themas, dazu ein kurzer Tipp, was vermutlich noch dazugehört.",
       "Im Vorschlag siehst und änderst du Ordner und Notizen, bevor du übernimmst.",
       "Neu unter Aufgaben: „Ordner mit KI aufräumen“ sortiert deine vorhandenen Themen einmal in Ordner. Mit Rückgängig.",

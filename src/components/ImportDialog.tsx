@@ -160,7 +160,7 @@ function Backfill() {
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={"z. B.\n- KW 46: Profile für Außendienst neu gebaut, Feldrechte aufgeräumt\n- Andrea Opp-Produkte erklärt\n- Schnittstelle proALPHA: Mapping Lieferbedingung fehlt noch\n- 3 neue User angelegt Anfang Dezember"}
+        placeholder={"z. B.\n- KW 46: Profile für Außendienst neu gebaut, Feldrechte aufgeräumt\n- Sabine Opp-Produkte erklärt\n- Schnittstelle ERP: Mapping Lieferbedingung fehlt noch\n- 3 neue User angelegt Anfang Dezember"}
         className="font-hand min-h-[300px] text-[1.35rem] leading-[1.3]"
       />
       <div className="mt-4 flex items-center justify-between">

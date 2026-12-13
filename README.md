@@ -2,12 +2,33 @@
 
 Persönliches Aufgaben-, Logbuch- und Doku-Programm für Windows. Mörtel hält die Steine zusammen.
 
+![Mortel: Heute](docs/screenshots/heute.webp)
+
 - **Schnell notieren** per Tastenkürzel (Standard Alt+Leertaste, änderbar), überall in Windows.
-- **Gemini** sortiert Notizen in Themen und erkennt Aufgaben und Fristen. Der Originaltext bleibt immer erhalten, ohne Schlüssel oder offline geht alles auch von Hand.
-- **Heute**: Fälliges, Vorschläge zum Bestätigen, liegengebliebene Themen als Klebezettel.
-- **Themen** mit Zeitleiste (= Doku), **Aufgaben**, **Logbuch**, **Suche** mit Strg+K.
-- **Werkbericht**: jede erledigte Sache ist ein Stein in deiner Mauer.
-- Tagesabschluss, tägliche Sicherung, Updates direkt aus der App.
+- **Claude** sortiert Notizen in Themen und erkennt Aufgaben und Fristen. Der Originaltext bleibt immer erhalten, ohne Schlüssel oder offline geht alles auch von Hand.
+- **Heute** mit Tagesplan, Vorschlägen zum Bestätigen und Tagesabschluss.
+- **Workbench**: deine Arbeit als Baum auf einer unendlichen Fläche, dazu die Ansicht nach Frist.
+- **Themen** mit Zeitleiste (= Doku), **Wissen**, **Logbuch**, **Suche** mit Strg+K.
+- **Werkbericht** und **Stadt**: jede erledigte Aufgabe bringt Steine, damit baust du deine eigene Stadt.
+- Import von Handoff-PDFs und dem Salesforce Audit Trail, Claude-Verbindung (MCP) für Claude Desktop.
+- Tägliche Sicherung, Updates direkt aus der App.
+
+## Bilder
+
+Die Bilder zeigen ausgedachte Beispieldaten.
+
+| Workbench | Themen |
+| --- | --- |
+| ![Workbench](docs/screenshots/workbench.webp) | ![Themen](docs/screenshots/themen.webp) |
+| **Werkbericht** | **Stadt** |
+| ![Werkbericht](docs/screenshots/werkbericht.webp) | ![Stadt](docs/screenshots/stadt.webp) |
+
+<details>
+<summary>Die Stadt bei Nacht</summary>
+
+![Stadt bei Nacht](docs/screenshots/stadt-nacht.webp)
+
+</details>
 
 ## Installieren
 
@@ -20,7 +41,7 @@ Daten liegen in `%APPDATA%\de.leanderhertle.mortel\` (Datenbank `mortel.db`, Ord
 
 ```bash
 npm install
-npm run dev          # Oberfläche im Browser mit Beispieldaten
+npm run dev          # Oberfläche im Browser mit Beispieldaten (daraus stammen auch die Bilder)
 npm run tauri dev    # echte App (braucht Rust)
 ```
 
@@ -28,9 +49,9 @@ Technik: Tauri 2, React, TypeScript, Tailwind, Radix/shadcn-Stil, cmdk, Sonner, 
 
 ## Neue Version veröffentlichen
 
-1. Version in `package.json` und `src-tauri/Cargo.toml` erhöhen, Eintrag in `src/changelog.ts` ergänzen.
-2. Tag setzen und pushen: `git tag v0.2.0 && git push origin v0.2.0`.
-3. GitHub Actions baut den Installer und veröffentlicht das Release. Installierte Apps finden das Update von selbst.
+1. Version in `package.json` und `src-tauri/Cargo.toml` erhöhen, Eintrag in `src/changelog.ts` ergänzen, auf `main` pushen.
+2. Auf GitHub unter **Actions → Release → Run workflow** starten.
+3. Die Action baut den Installer, legt Tag und Release an. Installierte Apps finden das Update von selbst.
 
 Die Updates sind signiert. Dafür braucht das Repo die Secrets `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 

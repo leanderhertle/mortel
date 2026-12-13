@@ -15,7 +15,7 @@ const day = (offset: number) => {
 
 export async function seedDemo(db: Db) {
   const T = [
-    ["Schnittstelle SF → proALPHA", "Schnittstellen", "in_arbeit", 1],
+    ["Schnittstelle SF → ERP", "Schnittstellen", "in_arbeit", 1],
     ["Opportunity-Produkte", "Salesforce", "wartet", 2],
     ["Anleitung Stick Außendienst", "Doku", "in_arbeit", 6],
     ["Testsystem aufsetzen", "Salesforce", "in_arbeit", 12],
@@ -34,15 +34,15 @@ export async function seedDemo(db: Db) {
     ]);
   }
   await db.execute("UPDATE topics SET is_win = 1, description = $1 WHERE id = 6", ["Außendienst-Profil komplett neu aufgebaut. Feldberechtigungen pro Rolle dokumentiert."]);
-  await db.execute("UPDATE topics SET description = $1 WHERE id = 1", ["Angebote aus Salesforce werden per Middleware nach proALPHA übertragen. Ansprechpartner Einkauf: Herr Maier."]);
-  for (const n of ["Andrea", "Herr Keppeler", "Tobias"]) await db.execute("INSERT INTO people(name) VALUES ($1)", [n]);
+  await db.execute("UPDATE topics SET description = $1 WHERE id = 1", ["Angebote aus Salesforce werden per Middleware nach ERP übertragen. Ansprechpartner Einkauf: Herr Schulz."]);
+  for (const n of ["Sabine", "Herr Becker", "Jonas"]) await db.execute("INSERT INTO people(name) VALUES ($1)", [n]);
 
   const E: [string, string | null, number | null, number | null, number, number, string][] = [
     ["Thema angelegt nach Termin mit dem Einkauf", null, 1, null, 12, 9, "uebernommen"],
     ["mapping geprüft, feld lieferbedingung fehlt komplett", "Mapping geprüft. Das Feld Lieferbedingung fehlt komplett.", 1, null, 6, 11, "uebernommen"],
     ["angebote kommen doppelt an, vermutl triggert flow 2x", "Angebote kommen doppelt an. Vermutlich triggert der Flow zweimal.", 1, null, 1, 16, "uebernommen"],
-    ["andrea fragt wie man opp produkte nachträglich ändert", "Andrea fragt, wie man Opportunity-Produkte nachträglich ändert.", 2, 1, 2, 9, "uebernommen"],
-    ["keppeler braucht neuen rechner bis heute 11", null, null, null, 0, 8, "neu"],
+    ["sabine fragt wie man opp produkte nachträglich ändert", "Sabine fragt, wie man Opportunity-Produkte nachträglich ändert.", 2, 1, 2, 9, "uebernommen"],
+    ["becker braucht neuen rechner bis heute 11", null, null, null, 0, 8, "neu"],
     ["validierungsregel PLZ greift nicht bei Leads aus Webformular, bis freitag fixen", null, null, null, 0, 9, "vorschlag"],
   ];
   for (const [o, c, t, p, ago, h, st] of E) {
@@ -62,8 +62,8 @@ export async function seedDemo(db: Db) {
   const K: [string, string | null, string | null, number | null, number | null, number][] = [
     ["Flow-Trigger prüfen", day(0), null, 1, null, 0],
     ["Lieferbedingung mappen", day(1), null, 1, null, 0],
-    ["Rechner für Keppeler", day(0), "11:00", null, null, 0],
-    ["Angebote doppelt bei SF → pa", day(-1), null, 1, null, 0],
+    ["Rechner für Becker", day(0), "11:00", null, null, 0],
+    ["Angebote doppelt bei SF → ERP", day(-1), null, 1, null, 0],
     ["Doku Opportunity-Prozess schreiben", null, null, 2, null, 0],
   ];
   for (const [title, due, time, topic, done] of K) {
@@ -71,7 +71,7 @@ export async function seedDemo(db: Db) {
   }
   const done = [
     "Flow Angebote repariert", "Profil Außendienst", "Feld Lieferbedingung angelegt", "Report Umsatz", "Validierung PLZ",
-    "Seitenlayout Opportunity", "Mapping proALPHA", "Listenansicht Leads", "Benutzer angelegt: 3 Azubis", "Passwort-Reset Vertrieb",
+    "Seitenlayout Opportunity", "Mapping ERP", "Listenansicht Leads", "Benutzer angelegt: 3 Azubis", "Passwort-Reset Vertrieb",
     "Dublettenregel Accounts", "Sandbox aktualisiert", "Berechtigungssatz Export", "E-Mail-Vorlage Angebot", "Dashboard Vertrieb",
   ];
   for (let i = 0; i < 46; i++) {
@@ -84,7 +84,7 @@ export async function seedDemo(db: Db) {
     ]);
   }
   await db.execute("UPDATE tasks SET title = 'Opportunity-Prozess komplett neu gebaut' WHERE id = (SELECT id FROM tasks WHERE is_win = 1 ORDER BY id LIMIT 1)");
-  await db.execute("UPDATE tasks SET title = 'Schnittstelle zu proALPHA läuft wieder' WHERE id = (SELECT id FROM tasks WHERE is_win = 1 ORDER BY id DESC LIMIT 1)");
+  await db.execute("UPDATE tasks SET title = 'Schnittstelle zu ERP läuft wieder' WHERE id = (SELECT id FROM tasks WHERE is_win = 1 ORDER BY id DESC LIMIT 1)");
 
   // Wissen: eine offene Frage aus einer Aufgabe, zwei Antworten
   await db.execute("INSERT INTO topics(name, area, status, created_at, last_activity) VALUES ($1,$2,'in_arbeit',$3,$3)", [
@@ -112,13 +112,13 @@ export async function seedDemo(db: Db) {
   ]);
   await db.execute("INSERT INTO knowledge(question, answer, area, status, source, created_at, answered_at) VALUES ($1,$2,$3,'beantwortet','selbst',$4,$4)", [
     "Deployments in Salesforce",
-    "Immer erst in der Sandbox testen. Änderungssets am Donnerstag nach 16 Uhr einspielen, vorher Andrea Bescheid geben.",
+    "Immer erst in der Sandbox testen. Änderungssets am Donnerstag nach 16 Uhr einspielen, vorher Sabine Bescheid geben.",
     "Salesforce › Deployments",
     iso(5),
   ]);
 
   // Überblick: einige Phasen und eine Beispiel-Einschätzung
-  await db.execute("UPDATE topics SET phase = 'wartet', blocker = 'Rückmeldung Herr Maier' WHERE id = 1");
+  await db.execute("UPDATE topics SET phase = 'wartet', blocker = 'Rückmeldung Herr Schulz' WHERE id = 1");
   await db.execute("UPDATE topics SET phase = 'richtung' WHERE id = 2");
   await db.execute("UPDATE topics SET phase = 'idee' WHERE id = 7");
   await db.execute("INSERT INTO settings(key, value) VALUES ('lage', $1)", [
@@ -142,14 +142,14 @@ export async function seedDemo(db: Db) {
   const sf = await node("Salesforce", sw);
   const sff = await node("Features", sf);
   const sfw = await node("Wartung", sf);
-  const pa = await node("proALPHA", sw);
+  const pa = await node("ERP", sw);
   const pcs = await node("PCs", inst);
   await node("Server", wa);
   const place = (topicName: string, nodeId: number) => db.execute("UPDATE topics SET node_id = $1 WHERE name = $2", [nodeId, topicName]);
   await place("Opportunity-Produkte", sff);
   await place("Report Umsatz pro Region", sff);
   await place("Testsystem aufsetzen", sfw);
-  await place("Schnittstelle SF → proALPHA", pa);
+  await place("Schnittstelle SF → ERP", pa);
   await place("Testrechner Konstruktion einrichten", pcs);
 
   // Stadt-Builder: eine schon angefangene Stadt
