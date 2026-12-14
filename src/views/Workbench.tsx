@@ -5,7 +5,7 @@ import { Button, Input, Menu, Popover } from "@/components/ui";
 import { hasKey, sortIntoTree } from "@/lib/ai";
 import { dayKey } from "@/lib/dates";
 import { useNav } from "@/lib/nav";
-import { isInside, nodePath, nodes, PATH_SEP, placements, setTopicNode, setTopicOffset, workbenchData, type Task, type Topic, type TreeNode } from "@/lib/repo";
+import { isInside, nodePath, nodes, PATH_SEP, placements, setTopicNode, setTopicOffset, tasks, topics, workbenchData, type Task, type Topic, type TreeNode } from "@/lib/repo";
 import { useSettings } from "@/lib/settings";
 import { useLocal, useQuery } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -72,9 +72,13 @@ const F_STRAND = "600 17px 'Source Serif 4 Variable', Georgia, serif";
 function blobPath(w: number, h: number, t: number) {
   const r = 12;
   const cx = w / 2;
-  const W = Math.min(46, w / 2 - r); // halbe Breite der flachen Wölbung
-  const D = 13 * t; // wie weit sie nach unten aufgeht
-  return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + W} C${cx + W * 0.5} ${h} ${cx + W * 0.55} ${h + D} ${cx} ${h + D} C${cx - W * 0.55} ${h + D} ${cx - W * 0.5} ${h} ${cx - W} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
+  const W = Math.min(46, w / 2 - r);
+  const D = 13 * t;
+  const cy = h / 2;
+  const RW = Math.min(20, h / 2 - r + 2);
+  const RD = 15 * t;
+  const right = `V${cy - RW} C${w} ${cy - RW * 0.5} ${w + RD} ${cy - RW * 0.55} ${w + RD} ${cy} C${w + RD} ${cy + RW * 0.55} ${w} ${cy + RW * 0.5} ${w} ${cy + RW}`;
+  return `M${r} 0 H${w - r} Q${w} 0 ${w} ${r} ${right} V${h - r} Q${w} ${h} ${w - r} ${h} H${cx + W} C${cx + W * 0.5} ${h} ${cx + W * 0.55} ${h + D} ${cx} ${h + D} C${cx - W * 0.55} ${h + D} ${cx - W * 0.5} ${h} ${cx - W} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
 }
 
 /** Verbindung von einem Kasten (Mitte unten) zu einem Kind (Mitte oben): weich geschwungen */
@@ -390,6 +394,7 @@ export function Workbench() {
       action: { label: "Rückgängig", onClick: () => nodes.move(id, before) },
     });
   }
+  const [adder, setAdder] = useState<{ id: number; mode: "aufgabe" | "ast" } | null>(null);
   async function addChild(parent: number | null) {
     const id = await nodes.create(parent ? "Neuer Ast" : "Neuer Strang", parent);
     if (parent) await nodes.setCollapsed(parent, false);
@@ -710,6 +715,10 @@ export function Workbench() {
                 onEdit={() => setEditing(it.id)}
                 onOpen={() => setFocus(it.id)}
                 onAdd={() => addChild(it.id)}
+                onPlus={() => {
+                  setHover(null);
+                  setAdder({ id: it.id, mode: "aufgabe" });
+                }}
                 onRemove={() => removeNode(all.find((n) => n.id === it.id)!)}
                 onColor={(c) => nodes.setColor(it.id, c)}
               />
@@ -730,6 +739,36 @@ export function Workbench() {
         </div>
 
         {!strands.length && data && <StrandStart onAdd={addStrand} />}
+
+        {adder &&
+          (() => {
+            const it = items.find((x) => x.kind !== "leaf" && x.id === adder.id);
+            if (!it || it.kind === "leaf") return null;
+            return (
+              <Adder
+                key={adder.id}
+                mode={adder.mode}
+                path={nodePath(adder.id, all).join(PATH_SEP)}
+                left={view.x + (it.x + it.w) * view.k + 22}
+                top={view.y + it.y * view.k - 12}
+                onMode={(mode) => setAdder({ ...adder, mode })}
+                onClose={() => setAdder(null)}
+                onCreate={async (name, due) => {
+                  const nodeId = adder.id;
+                  setAdder(null);
+                  await nodes.setCollapsed(nodeId, false);
+                  if (adder.mode === "ast") {
+                    await nodes.create(name, nodeId);
+                    return;
+                  }
+                  const id = await topics.create({ name });
+                  await setTopicNode(id, nodeId);
+                  if (due) await tasks.create({ title: name, due, topic_id: id });
+                  nav.select({ kind: "topic", id });
+                }}
+              />
+            );
+          })()}
 
         {focus && data && all.some((n) => n.id === focus) && (
           <StrandView nodeId={focus} all={all} topics={data.topics} open={data.open} onOpen={setFocus} onClose={() => setFocus(null)} />
@@ -794,6 +833,7 @@ function NodeBox({
   onEdit,
   onOpen,
   onAdd,
+  onPlus,
   onRemove,
   onColor,
 }: {
@@ -810,6 +850,7 @@ function NodeBox({
   onEdit: () => void;
   onOpen: () => void;
   onAdd: () => void;
+  onPlus: () => void;
   onRemove: () => void;
   onColor: (c: string | null) => void;
 }) {
@@ -822,7 +863,7 @@ function NodeBox({
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
       className={cn("group absolute", dim && "pointer-events-none z-10 drop-shadow-[0_10px_20px_#0009]")}
-      style={{ left: it.x, top: it.y, width: it.w, height: it.h + 34 }}
+      style={{ left: it.x, top: it.y, width: it.w + 20, height: it.h + 34 }}
     >
       <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={it.w} height={it.h}>
         <path
@@ -866,6 +907,16 @@ function NodeBox({
         style={{ left: it.w / 2 - 30, top: it.h - 3, width: 60, height: 17, opacity: t, color: lit ? "var(--acc)" : "var(--color-ink)", pointerEvents: hot ? "auto" : "none" }}
       >
         {it.hasKids && !it.collapsed ? "−" : "+"}
+      </div>
+      {/* Lasche rechts: neue Aufgabe oder neuer Ast */}
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onPlus}
+        title="Neue Aufgabe oder neuer Ast"
+        className="absolute grid cursor-pointer place-items-center text-[15px] font-medium leading-none transition-opacity duration-200"
+        style={{ left: it.w - 1.5, top: it.h / 2 - 16.5, width: 18, height: 30, opacity: t, color: lit ? "var(--acc)" : "var(--color-ink)", pointerEvents: hot ? "auto" : "none" }}
+      >
+        +
       </div>
       {/* Menü */}
       <div className={cn("absolute -right-2.5 -top-2.5 opacity-0 transition-opacity", hot && "opacity-100")} onPointerDown={(e) => e.stopPropagation()}>
@@ -931,6 +982,96 @@ function StrandStart({ onAdd }: { onAdd: (n: string) => void }) {
           Anlegen
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Kleines Fenster an der rechten Lasche: neue Aufgabe (Thema) oder neuer Ast */
+function Adder({
+  mode,
+  path,
+  left,
+  top,
+  onMode,
+  onClose,
+  onCreate,
+}: {
+  mode: "aufgabe" | "ast";
+  path: string;
+  left: number;
+  top: number;
+  onMode: (m: "aufgabe" | "ast") => void;
+  onClose: () => void;
+  onCreate: (name: string, due: string | null) => void;
+}) {
+  const [name, setName] = useState("");
+  const [due, setDue] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  const inp = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    inp.current?.focus();
+  }, [mode]);
+  useEffect(() => {
+    const h = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("pointerdown", h, true);
+    window.addEventListener("keydown", k);
+    return () => {
+      window.removeEventListener("pointerdown", h, true);
+      window.removeEventListener("keydown", k);
+    };
+  }, [onClose]);
+  const go = () => name.trim() && onCreate(name.trim(), mode === "aufgabe" && due ? due : null);
+  return (
+    <div
+      ref={ref}
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+      className="absolute z-30 w-[330px] rounded-[14px] border border-line bg-pop px-3.5 pb-3.5 pt-3 shadow-[0_16px_40px_#0009]"
+      style={{ left, top }}
+    >
+      <div className="mb-3 flex gap-1 rounded-[10px] bg-side p-[3px] text-[0.84rem]">
+        {(
+          [
+            ["aufgabe", "Neue Aufgabe"],
+            ["ast", "Neuer Ast"],
+          ] as const
+        ).map(([m, l]) => (
+          <button key={m} onClick={() => onMode(m)} className={cn("flex-1 rounded-lg py-1.5", mode === m ? "bg-press text-ink" : "text-mute hover:text-ink")}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="mb-1.5 truncate text-[0.78rem] text-dim">
+        unter <span className="text-mute">{path}</span>
+      </div>
+      <Input
+        ref={inp}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && go()}
+        placeholder={mode === "aufgabe" ? "Was ist zu tun?" : "Name des Asts"}
+        className="h-10"
+      />
+      <div className="mt-2.5 flex items-center gap-2">
+        {mode === "aufgabe" && (
+          <input
+            type="date"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
+            title="Frist (optional)"
+            className="h-8 rounded-lg border border-line bg-transparent px-2 text-[0.82rem] text-mute outline-none [color-scheme:dark]"
+          />
+        )}
+        <span className="flex-1" />
+        <span className="text-[0.78rem] text-dim">Enter</span>
+        <Button size="sm" variant="primary" onClick={go} disabled={!name.trim()}>
+          Anlegen
+        </Button>
+      </div>
+      {mode === "aufgabe" && <div className="mt-2.5 text-[0.76rem] leading-snug text-dim">Nur der Name reicht. Danach geht rechts die Detailspalte auf, dort trägst du Beschreibung und Punkte ein.</div>}
     </div>
   );
 }
