@@ -1,6 +1,14 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.13.1",
+    date: "2026-12-14",
+    items: [
+      "Workbench: Fährst du über einen Strang oder Ast, wächst rechts eine zweite Plus-Lasche heraus. Ein Klick öffnet ein kleines Fenster für eine neue Aufgabe oder einen neuen Ast darunter.",
+      "Für eine neue Aufgabe reicht der Name, eine Frist ist optional. Danach geht rechts gleich die Detailspalte auf.",
+    ],
+  },
+  {
     version: "0.13.0",
     date: "2026-12-11",
     items: [
