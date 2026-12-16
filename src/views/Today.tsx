@@ -1,8 +1,8 @@
 import { Moon } from "lucide-react";
 import { CaptureBox } from "@/components/CaptureBox";
-import { DayPlan } from "@/components/DayPlan";
+import { PostItWall } from "@/components/PostItWall";
 import { SunDoodle, Sticky, Underline } from "@/components/Doodles";
-import { EntryCard, FailedNote, SuggestionCard, TaskRow } from "@/components/Rows";
+import { EntryCard, FailedNote, SuggestionCard } from "@/components/Rows";
 import { Button } from "@/components/ui";
 import { processQueue } from "@/lib/aiQueue";
 import { dayKey, daysSince, greeting, todayLong } from "@/lib/dates";
@@ -53,16 +53,7 @@ export function Today() {
         </section>
       )}
 
-      <DayPlan />
-
-      <section className="mt-7">
-        <h3 className="mb-1 text-[0.93rem] font-medium text-mute">Fällig</h3>
-        {due.length ? (
-          due.map((t) => <TaskRow key={t.id} t={t} circle />)
-        ) : (
-          <div className="font-hand px-3 text-[1.3rem] text-dim">nichts brennt. schön.</div>
-        )}
-      </section>
+      <PostItWall />
 
       {stale.length > 0 && (
         <section className="mt-7">

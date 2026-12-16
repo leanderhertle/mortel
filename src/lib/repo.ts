@@ -334,6 +334,7 @@ const TASK_SELECT = `SELECT k.*, t.name AS topic_name, t.area AS topic_area, p.n
 
 export const tasks = {
   get: (id: number) => one<Task>(`${TASK_SELECT} WHERE k.id = $1`, [id]),
+  byIds: async (ids: number[]) => (ids.length ? q<Task>(`${TASK_SELECT} WHERE k.id IN (${ids.map((i) => Number(i) | 0).join(",")})`) : []),
   open: () =>
     q<Task>(`${TASK_SELECT} WHERE k.done_at IS NULL ORDER BY k.due IS NULL, k.due, k.due_time IS NULL, k.due_time, k.created_at`),
   done: (limit = 50) => q<Task>(`${TASK_SELECT} WHERE k.done_at IS NOT NULL ORDER BY k.done_at DESC LIMIT $1`, [limit]),
