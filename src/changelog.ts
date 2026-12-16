@@ -1,6 +1,15 @@
 /** "Was ist neu" – neueste Version oben. Wird nach einem Update einmal angezeigt. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   {
+    version: "0.13.2",
+    date: "2026-12-16",
+    items: [
+      "Heute: Statt der Zeitachse gibt es jetzt eine Wand mit Zetteln für den Tag. Mit „+ Zettel“ oder Doppelklick auf die Wand kommt ein neuer dazu, die Zettel lassen sich frei verschieben.",
+      "An einen Zettel hängst du über „+ Aufgabe“ offene Aufgaben oder legst gleich eine neue an. Abhaken erledigt die Aufgabe wirklich.",
+      "Was heute fällig ist, steht auf einem eigenen gelben Zettel. Die Zettel halten einen Neustart aus, um Mitternacht ist die Wand wieder leer.",
+    ],
+  },
+  {
     version: "0.13.1",
     date: "2026-12-14",
     items: [
